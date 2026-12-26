@@ -40,6 +40,53 @@ pub fn language_pairs() -> &'static [(&'static str, &'static str, &'static str)]
     ]
 }
 
+const MIN_TRANSLATION_MODEL_BYTES: u64 = 1024 * 1024;
+
+fn dir_has_model_weight(dir: &Path, depth: usize) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            if dir_has_model_weight(&path, depth + 1) {
+                return true;
+            }
+        } else if meta.is_file() && meta.len() >= MIN_TRANSLATION_MODEL_BYTES {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(ext.as_str(), "bin" | "onnx" | "gguf") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(crate) fn has_valid_translation_models(exe: &Path) -> bool {
+    if !exe.is_file() {
+        return false;
+    }
+    let mut dirs = Vec::new();
+    if let Some(dir) = exe.parent() {
+        dirs.push(dir.join("models"));
+        if let Some(up) = dir.parent() {
+            dirs.push(up.join("models"));
+        }
+    }
+    dirs.into_iter()
+        .any(|m| m.is_dir() && dir_has_model_weight(&m, 0))
+}
+
 fn find_translation_exe() -> Option<PathBuf> {
     let targets = [
         "translator-engine.exe",
@@ -47,21 +94,32 @@ fn find_translation_exe() -> Option<PathBuf> {
         "ctranslate2-runner.exe",
         "marian-cli.exe",
     ];
+    let mut fallback: Option<PathBuf> = None;
     for root in plugin_search_roots() {
         for sub in ["translation", "scrshot-plugin-translation-en-zh"] {
             let d = root.join(sub);
             for t in targets {
                 let c = d.join(t);
                 if c.is_file() {
-                    return Some(c);
+                    if has_valid_translation_models(&c) {
+                        return Some(c);
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(c);
+                    }
                 }
             }
         }
         if let Some(found) = find_file_recursive(&root, &targets) {
-            return Some(found);
+            if has_valid_translation_models(&found) {
+                return Some(found);
+            }
+            if fallback.is_none() {
+                fallback = Some(found);
+            }
         }
     }
-    None
+    fallback
 }
 
 fn find_models_dir(exe_opt: Option<&Path>) -> Option<PathBuf> {
@@ -111,11 +169,11 @@ fn check_local_ollama_model() -> Option<String> {
 }
 
 pub fn is_offline_translation_exe_ready() -> bool {
-    find_translation_exe().is_some()
+    find_translation_exe().is_some_and(|p| has_valid_translation_models(&p))
 }
 
 pub fn is_offline_translation_ready() -> bool {
-    find_translation_exe().is_some() || check_local_ollama_model().is_some()
+    is_offline_translation_exe_ready() || check_local_ollama_model().is_some()
 }
 
 fn ollama_lang_name(code: &str, is_target: bool) -> &'static str {
@@ -189,6 +247,15 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
             ..Default::default()
         };
     };
+    if !has_valid_translation_models(&exe) {
+        return TranslationResult {
+            success: false,
+            engine_name: "本地离线神经网络".into(),
+            error_message: "检测到旧版离线翻译占位组件（缺少真实神经网络模型权重）。\n请前往「设置 → 插件中心」下载安装新版离线中英翻译包，或切换「在线通道」使用。".into(),
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            ..Default::default()
+        };
+    }
 
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -226,13 +293,13 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
         cmd.creation_flags(0x0800_0000);
     }
 
-    let output = match run_command_with_timeout(&mut cmd, Duration::from_secs(15), 4 * 1024 * 1024, 1024 * 1024) {
+    let output = match run_command_with_timeout(&mut cmd, Duration::from_secs(30), 4 * 1024 * 1024, 1024 * 1024) {
         Ok(o) => o,
         Err((true, _)) => {
             return TranslationResult {
                 success: false,
                 engine_name: "本地离线神经网络".into(),
-                error_message: "离线翻译处理超时 (15秒)".into(),
+                error_message: "离线翻译处理超时 (30秒)".into(),
                 elapsed_ms: start.elapsed().as_millis() as u64,
                 ..Default::default()
             };
@@ -299,7 +366,7 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
     TranslationResult {
         success: true,
         translated_text: translated,
-        engine_name: "本地离线神经网络 (纯本地·100%隐私)".into(),
+        engine_name: "本地离线神经网络 (CTranslate2·100%隐私)".into(),
         error_message: String::new(),
         elapsed_ms: start.elapsed().as_millis() as u64,
     }
@@ -480,5 +547,27 @@ mod tests {
         assert_eq!(ollama_lang_name("ru", true), "Russian");
         assert_eq!(ollama_lang_name("fr", true), "French");
         assert_eq!(ollama_lang_name("de", true), "German");
+    }
+
+    #[test]
+    fn test_has_valid_translation_models() {
+        let tmp = temp_dir().join(format!("scrshot_trans_models_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let exe = tmp.join("translator-engine.exe");
+        fs::write(&exe, b"stub").unwrap();
+        assert!(!has_valid_translation_models(&exe));
+
+        let model_dir = tmp.join("models/en-zh/model");
+        fs::create_dir_all(&model_dir).unwrap();
+        let model_bin = model_dir.join("model.bin");
+        fs::write(&model_bin, b"tiny-fake").unwrap();
+        assert!(!has_valid_translation_models(&exe));
+
+        let real_size = vec![0u8; MIN_TRANSLATION_MODEL_BYTES as usize];
+        fs::write(&model_bin, real_size).unwrap();
+        assert!(has_valid_translation_models(&exe));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

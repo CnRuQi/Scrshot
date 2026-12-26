@@ -1,6 +1,6 @@
 use serde_json::Value;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -201,6 +201,31 @@ pub(crate) fn parse_rapidocr_output(
     res
 }
 
+pub(crate) fn build_rapidocr_model_args(models_dir: &Path) -> Vec<String> {
+    let det = models_dir.join("ch_PP-OCRv4_det_infer.onnx");
+    let rec = models_dir.join("rec_ch_PP-OCRv4_infer.onnx");
+    let keys = if models_dir.join("dict_chinese.txt").is_file() {
+        "dict_chinese.txt"
+    } else if models_dir.join("ppocr_keys_v1.txt").is_file() {
+        "ppocr_keys_v1.txt"
+    } else {
+        return Vec::new();
+    };
+    if !det.is_file() || !rec.is_file() {
+        return Vec::new();
+    }
+    let mut args = vec![
+        "--models=models".to_string(),
+        "--det=ch_PP-OCRv4_det_infer.onnx".to_string(),
+    ];
+    if models_dir.join("ch_ppocr_mobile_v2.0_cls_infer.onnx").is_file() {
+        args.push("--cls=ch_ppocr_mobile_v2.0_cls_infer.onnx".to_string());
+    }
+    args.push("--rec=rec_ch_PP-OCRv4_infer.onnx".to_string());
+    args.push(format!("--keys={keys}"));
+    args
+}
+
 fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResult {
     let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
     let mut res = OcrResult {
@@ -240,6 +265,7 @@ fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResu
         .arg("--ensureLogger=0")
         .arg(img_arg);
     if let Some(p) = exe.parent() {
+        cmd.args(build_rapidocr_model_args(&p.join("models")));
         cmd.current_dir(p);
     }
     #[cfg(windows)]
@@ -642,5 +668,40 @@ mod tests {
         assert_eq!(select_ocr_engine("RapidOCR", true, true), "RapidOCR");
         assert_eq!(select_ocr_engine("RapidOCR", false, true), "WindowsMedia");
         assert_eq!(select_ocr_engine("", true, false), "RapidOCR");
+    }
+
+    #[test]
+    fn test_build_rapidocr_model_args() {
+        let tmp = temp_dir().join(format!("scrshot_rapid_args_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        assert!(build_rapidocr_model_args(&tmp).is_empty());
+
+        std::fs::write(tmp.join("ch_PP-OCRv4_det_infer.onnx"), b"d").unwrap();
+        std::fs::write(tmp.join("rec_ch_PP-OCRv4_infer.onnx"), b"r").unwrap();
+        std::fs::write(tmp.join("ppocr_keys_v1.txt"), b"k").unwrap();
+        assert_eq!(
+            build_rapidocr_model_args(&tmp),
+            vec![
+                "--models=models",
+                "--det=ch_PP-OCRv4_det_infer.onnx",
+                "--rec=rec_ch_PP-OCRv4_infer.onnx",
+                "--keys=ppocr_keys_v1.txt",
+            ]
+        );
+
+        std::fs::write(tmp.join("ch_ppocr_mobile_v2.0_cls_infer.onnx"), b"c").unwrap();
+        std::fs::write(tmp.join("dict_chinese.txt"), b"k2").unwrap();
+        assert_eq!(
+            build_rapidocr_model_args(&tmp),
+            vec![
+                "--models=models",
+                "--det=ch_PP-OCRv4_det_infer.onnx",
+                "--cls=ch_ppocr_mobile_v2.0_cls_infer.onnx",
+                "--rec=rec_ch_PP-OCRv4_infer.onnx",
+                "--keys=dict_chinese.txt",
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

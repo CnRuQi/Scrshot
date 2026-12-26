@@ -60,9 +60,9 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             id: "translation-en-zh".into(),
             name: "离线中英双向神经网络翻译扩展包".into(),
             category: "离线翻译".into(),
-            description: "基于轻量级神经网络翻译模型，提供中英双向高精度、毫秒级出字的纯本地翻译能力。0 联网请求，商业机密与私有代码 100% 隐私安全。".into(),
-            size_display: "45 KB".into(),
-            size_bytes: 46_035,
+            description: "基于 CTranslate2 int8 量化神经网络翻译引擎与 Argos 中英双向模型，提供纯本地高精度离线互译。0 联网请求，商业机密与私有代码 100% 隐私安全。".into(),
+            size_display: "181 MB".into(),
+            size_bytes: 189_999_215,
             download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip".into(),
             install_subdir: "translation".into(),
             check_relative_file: "translator-engine.exe".into(),
@@ -116,23 +116,27 @@ fn plugin_legacy_dirs(id: &str) -> &'static [&'static str] {
 
 fn is_plugin_installed_in_roots(info: &PluginInfo, roots: &[PathBuf]) -> bool {
     let targets = plugin_exe_targets(&info.id);
+    let is_valid = |p: &Path| {
+        p.is_file()
+            && (info.id != "translation-en-zh"
+                || crate::core::translation::has_valid_translation_models(p))
+    };
     for root in roots {
         let target_dir = root.join(&info.install_subdir);
-        if target_dir.join(&info.check_relative_file).is_file() {
-            return true;
-        }
-        if info.id == "translation-en-zh" && target_dir.join("models").is_dir() {
+        if is_valid(&target_dir.join(&info.check_relative_file)) {
             return true;
         }
         for sub in plugin_legacy_dirs(&info.id) {
             let d = root.join(sub);
             for t in targets {
-                if d.join(t).is_file() {
+                if is_valid(&d.join(t)) {
                     return true;
                 }
             }
         }
-        if !targets.is_empty() && find_file_recursive(root, targets).is_some() {
+        if !targets.is_empty()
+            && find_file_recursive(root, targets).is_some_and(|p| is_valid(&p))
+        {
             return true;
         }
     }
@@ -490,6 +494,28 @@ mod tests {
         fs::write(nested.join("model.bin"), b"weights").unwrap();
         assert!(uninstall_plugin_in_root("latex-ocr-engine", &tmp).is_ok());
         assert!(!tmp.join("latex_ocr").exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_translation_plugin_requires_real_model_weights() {
+        let tmp = temp_dir().join(format!("scrshot_trans_plug_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let trans_dir = tmp.join("translation");
+        fs::create_dir_all(&trans_dir).unwrap();
+        fs::write(trans_dir.join("translator-engine.exe"), b"stub").unwrap();
+
+        let info = default_catalog()
+            .into_iter()
+            .find(|p| p.id == "translation-en-zh")
+            .unwrap();
+        assert!(!is_plugin_installed_in_roots(&info, std::slice::from_ref(&tmp)));
+
+        let model_dir = trans_dir.join("models/en-zh/model");
+        fs::create_dir_all(&model_dir).unwrap();
+        fs::write(model_dir.join("model.bin"), vec![0u8; 1024 * 1024]).unwrap();
+        assert!(is_plugin_installed_in_roots(&info, std::slice::from_ref(&tmp)));
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

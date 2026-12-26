@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.1-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.2-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.1 安装包 **8.91 MB**、便携包 **10.44 MB**，解压目录仅 **22.69 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.2 安装包 **8.91 MB**、便携包 **10.44 MB**，解压目录仅 **22.70 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -38,7 +38,7 @@
 - 📌 **3D 立体落影置顶贴图**：一键将截图或剪贴板图像转为置顶窗口（`F3`），配备多层柔和落影与悬浮边框，支持滚轮缩放与透明度调节。
 - ✏️ **矢量标注与单字符修图**：矩形、箭头、自由画笔、多行富文本、马赛克打码及单字符原位替换，支持 `Ctrl+Z` 撤销。
 - 🔍 **双引擎 OCR 与同图 0ms 秒切**：内置 Windows 原生 WinRT OCR 与可扩展 RapidOCR 深度离线引擎，同图结果缓存，切换引擎无需重复识别。
-- 🌐 **双轨神经机器翻译**：国内在线直连（免 Key、多通道容灾）+ 纯本地离线翻译（MarianMT / Bergamot 扩展包或本地 Ollama 大模型 `Qwen` / `DeepSeek` 端点）。
+- 🌐 **双轨神经机器翻译**：国内在线直连（免 Key、多通道容灾）+ 纯本地离线翻译（CTranslate2 int8 量化 + Argos 中英双向扩展包，或本地 Ollama 大模型 `Qwen` / `DeepSeek` 端点）。
 - ∑ **数学公式识别与转换**：专属 `∑` 按钮，支持导出 LaTeX 源码、块级 Markdown 与 **MathML（Microsoft Word 中 `Ctrl+V` 直粘原生可编辑公式）**，支持云端高速通道与本地 `RapidLaTeXOCR` 离线插件。
 - 🧩 **Miuix 风格设置与插件中心**：采用 Miuix / HyperOS 胶囊分段标签与分组卡片设计，在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 常规设置」内集成无阻塞自动更新与代理配置。
 - 🌗 **深浅色主题与绿色便携**：自动跟随 Windows 深浅色主题（含系统原生标题栏）；配置与日志内聚程序目录 `config/scrshot.ini`、`logs/scrshot.log`，支持自定义保存目录、自动保存与可点击定位提示条。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.1** 发行包：
+请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.2** 发行包：
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.1-windows-x64.exe`** | 8.91 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.1-windows-x64.zip`** | 10.44 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.2-windows-x64.exe`** | 8.91 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.2-windows-x64.zip`** | 10.44 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -73,7 +73,7 @@
 | 插件名称 | 扩展包文件 | 大小 | 部署目录 | 功能说明 |
 | :--- | :--- | :---: | :--- | :--- |
 | **RapidOCR 高精度离线文字识别引擎** | [`scrshot-plugin-rapidocr-engine.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-rapidocr-engine.zip) | ~74 MB | `plugins/ocr/` | 基于 ONNX Runtime 与 PaddleOCR 的纯本地离线文字识别 |
-| **离线中英双向神经网络翻译扩展包** | [`scrshot-plugin-translation-en-zh.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip) | ~45 KB | `plugins/translation/` | 轻量级本地神经网络翻译引擎骨架与模型接入规范 |
+| **离线中英双向神经网络翻译扩展包** | [`scrshot-plugin-translation-en-zh.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip) | ~181 MB | `plugins/translation/` | 基于 CTranslate2 int8 量化与 Argos 双向模型的纯本地中英离线互译 |
 | **RapidLaTeXOCR 离线数学公式识别引擎** | [`scrshot-plugin-latex-ocr.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-latex-ocr.zip) | ~157 MB | `plugins/latex_ocr/` | 纯本地离线公式识别，输出 LaTeX / Markdown / MathML |
 
 ### 安装方式
@@ -100,7 +100,7 @@
 | 常驻工作集 (`WorkingSet64`) | 103.06 MB | **6.40 MiB** | **-93.8%** |
 | 进程句柄数 | 1,128 | **194** | **-82.8%** |
 
-> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.1 实测：安装包 **8.91 MB**、便携包 **10.44 MB**（单文件 `scrshot.exe` **22.69 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**（采样自 v2.1.0）。
+> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.2 实测：安装包 **8.91 MB**、便携包 **10.44 MB**（单文件 `scrshot.exe` **22.70 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**（采样自 v2.1.0）。
 
 ---
 
@@ -264,6 +264,11 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.2 (2026-12-26)
+- **RapidOCR 自动启用 PP-OCRv4 模型**（`src/core/ocr.rs`）：新增 `build_rapidocr_model_args()`，自动检测并向 `RapidOCR-json.exe` 传入已安装的 `ch_PP-OCRv4_det_infer.onnx`、`rec_ch_PP-OCRv4_infer.onnx`、可选 `ch_ppocr_mobile_v2.0_cls_infer.onnx` 与字典参数（`dict_chinese.txt` / `ppocr_keys_v1.txt`），消除默认回退 PP-OCRv3 导致的误识（实测图标旁文字置信度 `0.8083 → 0.9989`）。
+- **替换为真实 CTranslate2 int8 离线中英翻译扩展包**（`plugins/translation/`、`scripts/package_translation_plugin.py`）：基于 `ctranslate2==4.9.5`、`sentencepiece==0.2.3` 与 Argos 1.9 双向 int8 模型打包独立 `scrshot-plugin-translation-en-zh.zip`（**181.20 MB**，120 文件，排除 `stanza/`），实现英文折行合并、中英标点与 SentencePiece `▁` 清理及 UTF-8 错误输出（中↔英互译实测 `701–959 ms`）。
+- **拦截旧版 45 KB 假占位翻译组件**（`src/core/translation.rs`、`src/core/plugin_manager.rs`）：新增 `has_valid_translation_models()` 校验 `models/` 下存在至少 1 个 `≥ 1 MiB` 的 `.bin`/`.onnx`/`.gguf` 权重文件；未包含真实权重的旧版占位组件不再显示「已就绪」，运行时给出明确的重装引导，并将离线翻译超时上限提高至 `30s`。
 
 ### v2.1.1 (2026-12-26)
 - **修复默认 OCR 引擎选择与旧配置兼容性**（`src/core/config.rs`）：默认首选 OCR 引擎恢复为 `RapidOCR`；读取 `[Ocr] PreferredEngine` 与 `[Translation] PreferredMode` 时兼容回退旧版 `[Ocr] Engine` 与 `[Translation] Engine` 键，保存时双写新旧键；新增单元测试覆盖。
