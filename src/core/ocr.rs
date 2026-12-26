@@ -292,26 +292,24 @@ fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResu
 }
 
 #[cfg(windows)]
-struct ComGuard(bool);
+fn ensure_winrt_mta() {
+    use std::sync::Once;
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
 
-#[cfg(windows)]
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe {
-                windows::Win32::System::Com::CoUninitialize();
-            }
-        }
-    }
+    // Keep the process implicit MTA alive for the lifetime of the process so
+    // windows-core's static FactoryCache pointers never dangle after DLL unload,
+    // without changing the calling thread's apartment (safe on UI STA threads).
+    static MTA_ONCE: Once = Once::new();
+    MTA_ONCE.call_once(|| unsafe {
+        let _ = CoIncrementMTAUsage();
+    });
 }
 
 #[cfg(windows)]
 pub fn is_windows_ocr_ready() -> bool {
     use windows::Media::Ocr::OcrEngine;
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let _com_guard = ComGuard(com_hr.is_ok());
+    ensure_winrt_mta();
 
     OcrEngine::AvailableRecognizerLanguages()
         .ok()
@@ -346,7 +344,6 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
     let mut res = OcrResult {
@@ -365,8 +362,7 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
         return res;
     }
 
-    let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let _com_guard = ComGuard(com_hr.is_ok());
+    ensure_winrt_mta();
 
     let mut engine: Option<OcrEngine> = None;
     if let Ok(langs) = OcrEngine::AvailableRecognizerLanguages() {
@@ -703,5 +699,21 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_windows_ocr_repeated_calls_across_threads_no_crash() {
+        let _ready = is_windows_ocr_ready();
+        let bgra = vec![255u8; 64 * 32 * 4];
+        for _ in 0..2 {
+            let buf = bgra.clone();
+            let handle = std::thread::spawn(move || {
+                recognize_with_engine("WindowsMedia", &buf, 64, 32, 1.0)
+            });
+            let (res, eng) = handle.join().expect("worker thread must not crash");
+            assert_eq!(eng, "WindowsMedia");
+            assert!(res.dpr.is_finite());
+        }
     }
 }

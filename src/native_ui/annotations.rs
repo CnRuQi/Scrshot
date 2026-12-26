@@ -11,6 +11,65 @@ pub enum ToolAction {
     CharEdit,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ArrowGeometry {
+    pub tip: (f32, f32),
+    pub wing1: (f32, f32),
+    pub wing2: (f32, f32),
+    pub shaft: Option<((f32, f32), (f32, f32))>,
+}
+
+/// Computes arrow triangle head and shortened shaft endpoints so a flat-capped
+/// shaft terminates strictly inside the arrow head without overshooting the tip.
+pub(crate) fn compute_arrow_geometry(
+    start: (f32, f32),
+    end: (f32, f32),
+    width: f32,
+) -> Option<ArrowGeometry> {
+    if !start.0.is_finite()
+        || !start.1.is_finite()
+        || !end.0.is_finite()
+        || !end.1.is_finite()
+        || !width.is_finite()
+        || width <= 0.0
+    {
+        return None;
+    }
+    let dx = end.0 - start.0;
+    let dy = end.1 - start.1;
+    let len = (dx * dx + dy * dy).sqrt();
+    if !len.is_finite() || len < 2.0 {
+        return None;
+    }
+    let angle = dy.atan2(dx);
+    let arrow_sz = 12.0f32.max(width * 3.5);
+    let a_ang = 0.5f32;
+    let base_depth = arrow_sz * a_ang.cos();
+    let shaft_trim = base_depth * 0.85;
+    let ux = dx / len;
+    let uy = dy / len;
+
+    let wing1 = (
+        end.0 - arrow_sz * (angle - a_ang).cos(),
+        end.1 - arrow_sz * (angle - a_ang).sin(),
+    );
+    let wing2 = (
+        end.0 - arrow_sz * (angle + a_ang).cos(),
+        end.1 - arrow_sz * (angle + a_ang).sin(),
+    );
+    let shaft = if len > shaft_trim {
+        Some((start, (end.0 - ux * shaft_trim, end.1 - uy * shaft_trim)))
+    } else {
+        None
+    };
+    Some(ArrowGeometry {
+        tip: end,
+        wing1,
+        wing2,
+        shaft,
+    })
+}
+
 #[derive(Debug, Clone)]
 pub enum Annotation {
     Rect {
@@ -322,8 +381,9 @@ pub unsafe fn draw_single_annotation_d2d(
     };
     use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
-        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES, D2D1_CAP_STYLE_ROUND,
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_LINE_JOIN_ROUND, D2D1_STROKE_STYLE_PROPERTIES,
+        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES, D2D1_CAP_STYLE_FLAT,
+        D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_LINE_JOIN_ROUND,
+        D2D1_STROKE_STYLE_PROPERTIES,
     };
     use windows::Win32::Graphics::DirectWrite::{
         DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
@@ -363,43 +423,42 @@ pub unsafe fn draw_single_annotation_d2d(
             }
         }
         Annotation::Arrow { start, end, color, width } => {
-            if !start.0.is_finite()
-                || !start.1.is_finite()
-                || !end.0.is_finite()
-                || !end.1.is_finite()
-                || !width.is_finite()
-                || *width <= 0.0
-            {
+            let Some(geom) = compute_arrow_geometry(
+                (start.0 + ox, start.1 + oy),
+                (end.0 + ox, end.1 + oy),
+                *width,
+            ) else {
                 return;
-            }
+            };
             if let Ok(brush) = rt.CreateSolidColorBrush(&d2d_color(*color, 1.0), None) {
-                let p0 = Vector2 { X: start.0 + ox, Y: start.1 + oy };
-                let p1 = Vector2 { X: end.0 + ox, Y: end.1 + oy };
-                rt.DrawLine(p0, p1, &brush, *width, round_style.as_ref());
-                let dx = p1.X - p0.X;
-                let dy = p1.Y - p0.Y;
-                let len = (dx * dx + dy * dy).sqrt();
-                if len.is_finite() && len >= 2.0 {
-                    let angle = dy.atan2(dx);
-                    let arrow_sz = 12.0f32.max(*width * 3.5);
-                    let a_ang = 0.5f32;
-                    let w1 = Vector2 {
-                        X: p1.X - arrow_sz * (angle - a_ang).cos(),
-                        Y: p1.Y - arrow_sz * (angle - a_ang).sin(),
+                if let Some((s0, s1)) = geom.shaft {
+                    let shaft_props = D2D1_STROKE_STYLE_PROPERTIES {
+                        startCap: D2D1_CAP_STYLE_ROUND,
+                        endCap: D2D1_CAP_STYLE_FLAT,
+                        dashCap: D2D1_CAP_STYLE_ROUND,
+                        lineJoin: D2D1_LINE_JOIN_ROUND,
+                        ..Default::default()
                     };
-                    let w2 = Vector2 {
-                        X: p1.X - arrow_sz * (angle + a_ang).cos(),
-                        Y: p1.Y - arrow_sz * (angle + a_ang).sin(),
-                    };
-                    if let Ok(pg) = factory.CreatePathGeometry() {
-                        if let Ok(sink) = pg.Open() {
-                            sink.BeginFigure(p1, D2D1_FIGURE_BEGIN_FILLED);
-                            sink.AddLine(w1);
-                            sink.AddLine(w2);
-                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                            if sink.Close().is_ok() {
-                                rt.FillGeometry(&pg, &brush, None);
-                            }
+                    let shaft_style = factory.CreateStrokeStyle(&shaft_props, None).ok();
+                    rt.DrawLine(
+                        Vector2 { X: s0.0, Y: s0.1 },
+                        Vector2 { X: s1.0, Y: s1.1 },
+                        &brush,
+                        *width,
+                        shaft_style.as_ref(),
+                    );
+                }
+                if let Ok(pg) = factory.CreatePathGeometry() {
+                    if let Ok(sink) = pg.Open() {
+                        sink.BeginFigure(
+                            Vector2 { X: geom.tip.0, Y: geom.tip.1 },
+                            D2D1_FIGURE_BEGIN_FILLED,
+                        );
+                        sink.AddLine(Vector2 { X: geom.wing1.0, Y: geom.wing1.1 });
+                        sink.AddLine(Vector2 { X: geom.wing2.0, Y: geom.wing2.1 });
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        if sink.Close().is_ok() {
+                            rt.FillGeometry(&pg, &brush, None);
                         }
                     }
                 }
@@ -535,5 +594,106 @@ pub unsafe fn draw_single_annotation_d2d(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point_in_triangle(
+        p: (f32, f32),
+        a: (f32, f32),
+        b: (f32, f32),
+        c: (f32, f32),
+    ) -> bool {
+        let sign = |p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)| -> f32 {
+            (p1.0 - p3.0) * (p2.1 - p3.1) - (p2.0 - p3.0) * (p1.1 - p3.1)
+        };
+        let d1 = sign(p, a, b);
+        let d2 = sign(p, b, c);
+        let d3 = sign(p, c, a);
+        let has_neg = d1 < -1e-4 || d2 < -1e-4 || d3 < -1e-4;
+        let has_pos = d1 > 1e-4 || d2 > 1e-4 || d3 > 1e-4;
+        !(has_neg && has_pos)
+    }
+
+    #[test]
+    fn test_arrow_geometry_shaft_stays_inside_head_and_never_overshoots() {
+        let start = (20.0f32, 30.0f32);
+        let len = 120.0f32;
+        for width in [2.0f32, 4.0, 8.0, 12.0] {
+            for deg in [0.0f32, 37.0, 90.0, 135.0, -45.0, 180.0] {
+                let rad = deg.to_radians();
+                let end = (start.0 + len * rad.cos(), start.1 + len * rad.sin());
+                let geom = compute_arrow_geometry(start, end, width).expect("valid arrow");
+                let (_, s1) = geom.shaft.expect("shaft present for long arrow");
+
+                let nx = -rad.sin();
+                let ny = rad.cos();
+                let half_w = width * 0.5;
+                let corner1 = (s1.0 + nx * half_w, s1.1 + ny * half_w);
+                let corner2 = (s1.0 - nx * half_w, s1.1 - ny * half_w);
+                assert!(
+                    point_in_triangle(corner1, geom.tip, geom.wing1, geom.wing2),
+                    "corner1 outside triangle for width={width}, deg={deg}"
+                );
+                assert!(
+                    point_in_triangle(corner2, geom.tip, geom.wing1, geom.wing2),
+                    "corner2 outside triangle for width={width}, deg={deg}"
+                );
+
+                // Ensure shaft ends strictly inside base (no gap along axis).
+                let base_mid = (
+                    (geom.wing1.0 + geom.wing2.0) * 0.5,
+                    (geom.wing1.1 + geom.wing2.1) * 0.5,
+                );
+                let shaft_proj = (s1.0 - start.0) * rad.cos() + (s1.1 - start.1) * rad.sin();
+                let base_proj =
+                    (base_mid.0 - start.0) * rad.cos() + (base_mid.1 - start.1) * rad.sin();
+                assert!(
+                    shaft_proj > base_proj && shaft_proj < len,
+                    "shaft_proj={shaft_proj}, base_proj={base_proj}, len={len}"
+                );
+            }
+        }
+
+        // Very short arrow omits shaft so it never extends backward past start.
+        let short = compute_arrow_geometry((10.0, 10.0), (16.0, 10.0), 8.0).expect("short arrow");
+        assert!(short.shaft.is_none());
+        assert!(compute_arrow_geometry((10.0, 10.0), (11.0, 10.0), 4.0).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_composite_arrow_no_pixels_past_tip() {
+        let w = 160usize;
+        let h = 100usize;
+        let base = vec![255u8; w * h * 4];
+        let items = vec![Annotation::Arrow {
+            start: (20.0, 50.0),
+            end: (120.0, 50.0),
+            color: 0xFF0000,
+            width: 8.0,
+        }];
+        let out = composite_annotations_bgra(&base, RectI::new(0, 0, w as i32, h as i32), &items);
+
+        let mut head_red_pixels = 0usize;
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                let (b, g, r) = (out[i], out[i + 1], out[i + 2]);
+                if x >= 122 {
+                    assert_eq!(
+                        (r, g, b),
+                        (255, 255, 255),
+                        "arrow overshot past tip at ({x}, {y}): rgb=({r},{g},{b})"
+                    );
+                } else if (100..120).contains(&x) && r > 200 && g < 80 && b < 80 {
+                    head_red_pixels += 1;
+                }
+            }
+        }
+        assert!(head_red_pixels > 50, "expected rendered red arrow head pixels, got {head_red_pixels}");
     }
 }
