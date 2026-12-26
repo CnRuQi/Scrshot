@@ -1,4 +1,7 @@
-use crate::core::config::{AppConfig, ProxyProtocol, ProxyType, APP_VERSION};
+use crate::core::config::{
+    AppConfig, ProxyProtocol, ProxyType, APP_VERSION, MAX_DOWNLOAD_THREADS, MIN_DOWNLOAD_THREADS,
+};
+use crate::core::downloader::DownloadPhase;
 use crate::core::ipc::{notify_daemon, WM_IPC_QUIT_FOR_UPDATE};
 use crate::core::theme::is_dark_mode;
 use crate::core::updater::{download_update_zip, execute_updater_and_restart, UpdateInfo};
@@ -9,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-fn apply_proxy_cli_overrides(cfg: &mut AppConfig, args: &[String]) {
+fn apply_download_cli_overrides(cfg: &mut AppConfig, args: &[String]) {
     if let Some(t) = arg_value(args, "--proxy-type").and_then(|s| s.parse::<i32>().ok()) {
         cfg.proxy_type = ProxyType::from_i32(t.clamp(0, 2));
     }
@@ -25,6 +28,17 @@ fn apply_proxy_cli_overrides(cfg: &mut AppConfig, args: &[String]) {
     if let Some(port) = arg_value(args, "--proxy-port").and_then(|s| s.parse::<u16>().ok()) {
         if port >= 1 {
             cfg.proxy_port = port;
+        }
+    }
+    if let Some(threads) = arg_value(args, "--download-threads").and_then(|s| s.parse::<i32>().ok()) {
+        cfg.download_threads =
+            threads.clamp(MIN_DOWNLOAD_THREADS as i32, MAX_DOWNLOAD_THREADS as i32) as u8;
+    }
+    if let Some(raw) = arg_value(args, "--auto-reconnect") {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => cfg.download_auto_reconnect = true,
+            "0" | "false" | "no" | "off" => cfg.download_auto_reconnect = false,
+            _ => {}
         }
     }
 }
@@ -168,25 +182,44 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             let weak_t = weak.clone();
             let info_t = info_c.clone();
             let mut cfg_t = AppConfig::load();
-            apply_proxy_cli_overrides(&mut cfg_t, &args_c);
+            apply_download_cli_overrides(&mut cfg_t, &args_c);
             let seq_t = seq_c.clone();
             let dz_t = dz.clone();
             std::thread::spawn(move || {
-                let res = download_update_zip(&info_t, &cfg_t, my_flag, |got, total, speed| {
+                let res = download_update_zip(&info_t, &cfg_t, my_flag, |prog| {
                     if seq_t.load(Ordering::SeqCst) != my_seq {
                         return;
                     }
+                    let got = prog.downloaded_bytes;
+                    let total = prog.total_bytes;
                     let pct = if total > 0 {
                         (got as f32 / total as f32).clamp(0.0, 1.0)
                     } else {
                         0.0
                     };
-                    let msg = format!(
-                        "正在下载 {:.1} / {:.1} MB ({:.2} MB/s)",
-                        got as f64 / (1024.0 * 1024.0),
-                        total as f64 / (1024.0 * 1024.0),
-                        speed
-                    );
+                    let msg = match prog.phase {
+                        DownloadPhase::Connecting => "正在建立连接…".to_string(),
+                        DownloadPhase::Reconnecting => prog.message.clone(),
+                        DownloadPhase::Downloading => {
+                            let got_mb = got as f64 / (1024.0 * 1024.0);
+                            if total > 0 {
+                                let total_mb = total as f64 / (1024.0 * 1024.0);
+                                if prog.active_threads > 1 {
+                                    format!(
+                                        "正在下载 {got_mb:.1} / {total_mb:.1} MB ({:.2} MB/s · {} 线程)",
+                                        prog.speed_mbs, prog.active_threads
+                                    )
+                                } else {
+                                    format!(
+                                        "正在下载 {got_mb:.1} / {total_mb:.1} MB ({:.2} MB/s)",
+                                        prog.speed_mbs
+                                    )
+                                }
+                            } else {
+                                format!("正在下载 {got_mb:.1} MB ({:.2} MB/s)", prog.speed_mbs)
+                            }
+                        }
+                    };
                     let w_ui = weak_t.clone();
                     let seq_cb = seq_t.clone();
                     let _ = slint::invoke_from_event_loop(move || {

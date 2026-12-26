@@ -1,14 +1,15 @@
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
+#[cfg(test)]
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::config::{AppConfig, APP_VERSION};
+use super::downloader::{download_file, DownloadError, DownloadOptions, DownloadPhase};
 use super::formula::{find_file_recursive, sanitize_filename_token};
 use super::paths::{exe_dir, plugin_search_roots, plugins_root_dir, temp_dir, TempFileGuard};
-use super::proxy::build_ureq_agent;
 
 const MAX_ZIP_ENTRIES: usize = 4096;
 const MAX_SINGLE_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -264,79 +265,80 @@ where
     ));
     let _ = fs::remove_file(&temp_zip);
     let _temp_guard = TempFileGuard::from_path(temp_zip.clone());
-    on_progress(PluginStatus::Downloading, 0, 0, plugin.size_bytes, 0.0, "正在建立高速连接...");
+    on_progress(PluginStatus::Downloading, 0, 0, plugin.size_bytes, 0.0, "正在建立连接…");
 
-    let agent = build_ureq_agent(cfg, 60);
-    let resp = agent
-        .get(url)
-        .set("User-Agent", &format!("Scrshot-App/{APP_VERSION} (Windows x64)"))
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(404, _) => "下载失败 (HTTP 404): 远端 Releases 尚未上传该扩展包".to_string(),
-            ureq::Error::Status(code, _) => format!("下载异常: HTTP {code}"),
-            other => format!("网络连接受限: {other} (请检查网络或在设置中配置代理)"),
-        })?;
+    let opts = DownloadOptions {
+        url: url.to_string(),
+        dest_path: temp_zip.clone(),
+        expected_size: plugin.size_bytes,
+        max_bytes: MAX_PLUGIN_DOWNLOAD_BYTES,
+        threads: cfg.download_threads,
+        auto_reconnect: cfg.download_auto_reconnect,
+        user_agent: format!("Scrshot-App/{APP_VERSION} (Windows x64)"),
+        ..DownloadOptions::default()
+    };
 
-    let total = resp
-        .header("content-length")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(plugin.size_bytes);
-
-    let mut file = File::create(&temp_zip).map_err(|e| format!("无法创建临时下载文件: {e}"))?;
-    let mut reader = resp.into_reader();
-    let mut buf = [0u8; 32 * 1024];
-    let mut downloaded = 0u64;
-    let mut last_bytes = 0u64;
-    let mut speed_t = Instant::now();
-    let mut speed_mbs = 0.0;
-    let mut last_data_t = Instant::now();
-
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("已取消下载".into());
-        }
-        let n = reader.read(&mut buf).map_err(|e| {
-            if last_data_t.elapsed() >= Duration::from_secs(58) {
-                "下载连接超时 (60秒无响应)，请重新点击重试".to_string()
-            } else {
-                format!("下载中断: {e}")
+    let mut last_total = plugin.size_bytes;
+    let mut last_speed = 0.0;
+    let downloaded = download_file(&opts, cfg, cancel, |prog| {
+        let total = if prog.total_bytes > 0 {
+            prog.total_bytes
+        } else {
+            plugin.size_bytes
+        };
+        last_total = total;
+        last_speed = prog.speed_mbs;
+        let pct = if total > 0 {
+            ((prog.downloaded_bytes as f64 / total as f64) * 100.0).clamp(0.0, 99.0) as i32
+        } else {
+            0
+        };
+        match prog.phase {
+            DownloadPhase::Connecting => {
+                on_progress(PluginStatus::Downloading, 0, 0, total, 0.0, "正在建立连接…");
             }
-        })?;
-        if n == 0 {
-            break;
+            DownloadPhase::Reconnecting => {
+                on_progress(
+                    PluginStatus::Downloading,
+                    pct,
+                    prog.downloaded_bytes,
+                    total,
+                    0.0,
+                    &prog.message,
+                );
+            }
+            DownloadPhase::Downloading => {
+                on_progress(
+                    PluginStatus::Downloading,
+                    pct,
+                    prog.downloaded_bytes,
+                    total,
+                    prog.speed_mbs,
+                    &prog.message,
+                );
+            }
         }
-        downloaded = downloaded.saturating_add(n as u64);
-        if downloaded > MAX_PLUGIN_DOWNLOAD_BYTES {
-            return Err("下载文件超过安全大小上限".into());
+    })
+    .map_err(|e| match e {
+        DownloadError::Cancelled => "已取消下载".to_string(),
+        DownloadError::HttpStatus { code: 404, .. } => {
+            "下载失败 (HTTP 404): 远端 Releases 尚未上传该扩展包".to_string()
         }
-        last_data_t = Instant::now();
-        file.write_all(&buf[..n]).map_err(|e| format!("写入临时文件失败: {e}"))?;
+        DownloadError::HttpStatus { code, .. } => format!("下载异常: HTTP {code}"),
+        DownloadError::Network(msg) => {
+            format!("网络连接中断: {msg} (请检查网络或在设置中配置代理)")
+        }
+        other => other.to_string(),
+    })?;
 
-        let elapsed = speed_t.elapsed();
-        if elapsed >= Duration::from_millis(250) {
-            let delta = downloaded.saturating_sub(last_bytes);
-            speed_mbs = (delta as f64 / (1024.0 * 1024.0)) / elapsed.as_secs_f64().max(1e-6);
-            speed_t = Instant::now();
-            last_bytes = downloaded;
-            let pct = if total > 0 {
-                ((downloaded as f64 / total as f64) * 100.0).clamp(0.0, 99.0) as i32
-            } else {
-                0
-            };
-            on_progress(
-                PluginStatus::Downloading,
-                pct,
-                downloaded,
-                total,
-                speed_mbs,
-                "正在下载...",
-            );
-        }
-    }
-    file.flush().map_err(|e| format!("刷新临时文件失败: {e}"))?;
-    drop(file);
-
-    on_progress(PluginStatus::Extracting, 100, downloaded, total, speed_mbs, "下载完成，正在自动解压部署中...");
+    on_progress(
+        PluginStatus::Extracting,
+        100,
+        downloaded,
+        last_total.max(downloaded),
+        last_speed,
+        "下载完成，正在自动解压部署中...",
+    );
     let dest_dir = plugins_root_dir().join(&plugin.install_subdir);
     extract_zip_archive(&temp_zip, &dest_dir)?;
 

@@ -184,6 +184,22 @@ fn push_hotkeys_to_ui(win: &SettingsWindow, hk: &HotkeyConfigData) {
     win.set_pin_hotkeys(ModelRc::from(Rc::new(VecModel::from(p))));
 }
 
+const DOWNLOAD_THREAD_PRESETS: [u8; 5] = [1, 2, 4, 8, 16];
+
+fn download_threads_to_index(threads: u8) -> i32 {
+    DOWNLOAD_THREAD_PRESETS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, &p)| p.abs_diff(threads))
+        .map(|(i, _)| i as i32)
+        .unwrap_or(2)
+}
+
+fn download_index_to_threads(idx: i32) -> u8 {
+    let clamped = idx.clamp(0, (DOWNLOAD_THREAD_PRESETS.len() - 1) as i32) as usize;
+    DOWNLOAD_THREAD_PRESETS[clamped]
+}
+
 fn load_ui_from_cfg(win: &SettingsWindow, cfg: &AppConfig) {
     win.set_auto_start(is_auto_start_enabled());
     win.set_silent_start(cfg.silent_start);
@@ -201,6 +217,8 @@ fn load_ui_from_cfg(win: &SettingsWindow, cfg: &AppConfig) {
     win.set_proxy_proto_index((cfg.proxy_protocol as i32).clamp(0, 1));
     win.set_proxy_host(cfg.proxy_host.clone().into());
     win.set_proxy_port(cfg.proxy_port.to_string().into());
+    win.set_download_threads_index(download_threads_to_index(cfg.download_threads));
+    win.set_download_auto_reconnect(cfg.download_auto_reconnect);
     win.set_auto_check_update(cfg.auto_check_update);
     push_hotkeys_to_ui(win, &cfg.hotkeys);
 }
@@ -244,6 +262,8 @@ fn build_live_network_cfg(win: &SettingsWindow) -> AppConfig {
             cfg.proxy_port = port;
         }
     }
+    cfg.download_threads = download_index_to_threads(win.get_download_threads_index());
+    cfg.download_auto_reconnect = win.get_download_auto_reconnect();
     cfg
 }
 
@@ -265,6 +285,11 @@ fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo, cfg: &App
                     ("--proxy-proto", (cfg.proxy_protocol as i32).to_string()),
                     ("--proxy-host", cfg.proxy_host.clone()),
                     ("--proxy-port", cfg.proxy_port.to_string()),
+                    ("--download-threads", cfg.download_threads.to_string()),
+                    (
+                        "--auto-reconnect",
+                        if cfg.download_auto_reconnect { "1" } else { "0" }.to_string(),
+                    ),
                 ],
             );
             if spawned.is_none() {
@@ -757,6 +782,8 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             if let Some(pt) = parsed_port {
                 new_cfg.proxy_port = pt;
             }
+            new_cfg.download_threads = download_index_to_threads(w.get_download_threads_index());
+            new_cfg.download_auto_reconnect = w.get_download_auto_reconnect();
             new_cfg.auto_check_update = w.get_auto_check_update();
             new_cfg.silent_start = want_silent;
             new_cfg.auto_start = want_auto;
@@ -811,5 +838,18 @@ mod tests {
             normalize_recorded_hotkey(&char::from(Key::Control).to_string(), true, false, false, false),
             HotkeyKeyAction::Ignore
         );
+    }
+
+    #[test]
+    fn test_download_thread_preset_mapping() {
+        assert_eq!(download_threads_to_index(1), 0);
+        assert_eq!(download_threads_to_index(2), 1);
+        assert_eq!(download_threads_to_index(4), 2);
+        assert_eq!(download_threads_to_index(8), 3);
+        assert_eq!(download_threads_to_index(16), 4);
+        assert_eq!(download_threads_to_index(6), 2);
+        assert_eq!(download_index_to_threads(-3), 1);
+        assert_eq!(download_index_to_threads(2), 4);
+        assert_eq!(download_index_to_threads(99), 16);
     }
 }

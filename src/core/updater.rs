@@ -1,13 +1,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::config::{AppConfig, APP_VERSION};
+use super::downloader::{download_file, DownloadError, DownloadOptions, DownloadPhase, DownloadProgress};
 use super::formula::{read_http_string_capped, sanitize_filename_token};
 use super::paths::{exe_dir, temp_dir};
 use super::proxy::build_ureq_agent;
@@ -381,7 +380,7 @@ pub fn download_update_zip<F>(
     mut on_progress: F,
 ) -> Result<PathBuf, String>
 where
-    F: FnMut(u64, u64, f64),
+    F: FnMut(DownloadProgress),
 {
     let url = info.download_url.trim();
     if url.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -398,65 +397,38 @@ where
     ));
     let _ = fs::remove_file(&zip_path);
 
-    let agent = build_ureq_agent(cfg, 60);
-    let resp = agent
-        .get(url)
-        .set("User-Agent", &format!("Scrshot-App/{APP_VERSION} (Windows x64)"))
-        .call()
-        .map_err(|e| format!("下载更新失败: {e}"))?;
+    let opts = DownloadOptions {
+        url: url.to_string(),
+        dest_path: zip_path.clone(),
+        expected_size: info.size_bytes,
+        max_bytes: MAX_UPDATE_ZIP_BYTES,
+        threads: cfg.download_threads,
+        auto_reconnect: cfg.download_auto_reconnect,
+        user_agent: format!("Scrshot-App/{APP_VERSION} (Windows x64)"),
+        ..DownloadOptions::default()
+    };
 
-    let total = resp
-        .header("content-length")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(info.size_bytes);
-
-    let mut file = File::create(&zip_path).map_err(|e| format!("无法在临时目录创建更新文件: {e}"))?;
-    let mut reader = resp.into_reader();
-    let mut buf = [0u8; 32 * 1024];
-    let mut received = 0u64;
-    let mut last_bytes = 0u64;
-    let mut speed_t = Instant::now();
-    let mut speed_mbs = 0.0;
-
-    let download_res = (|| -> Result<(), String> {
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("已取消下载".into());
-            }
-            let n = reader.read(&mut buf).map_err(|e| format!("下载更新失败: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            received = received.saturating_add(n as u64);
-            if received > MAX_UPDATE_ZIP_BYTES {
-                return Err("更新包体积超出安全上限".into());
-            }
-            file.write_all(&buf[..n]).map_err(|e| format!("写入更新文件失败: {e}"))?;
-            let elapsed = speed_t.elapsed();
-            if elapsed >= Duration::from_millis(250) {
-                let delta = received.saturating_sub(last_bytes);
-                speed_mbs = (delta as f64 / (1024.0 * 1024.0)) / elapsed.as_secs_f64().max(1e-6);
-                speed_t = Instant::now();
-                last_bytes = received;
-                on_progress(received, total, speed_mbs);
-            }
-        }
-        file.flush().map_err(|e| format!("刷新更新文件失败: {e}"))?;
-        Ok(())
-    })();
-    drop(file);
-
-    if let Err(err) = download_res {
+    let received = download_file(&opts, cfg, cancel, &mut on_progress).map_err(|err| {
         let _ = fs::remove_file(&zip_path);
-        return Err(err);
-    }
+        match err {
+            DownloadError::Cancelled => "已取消下载".into(),
+            other => format!("下载更新失败: {other}"),
+        }
+    })?;
 
     if !validate_update_zip(&zip_path) {
         let _ = fs::remove_file(&zip_path);
         return Err("下载的更新包不完整或已损坏，请重试".into());
     }
 
-    on_progress(received, total, speed_mbs);
+    on_progress(DownloadProgress {
+        phase: DownloadPhase::Downloading,
+        downloaded_bytes: received,
+        total_bytes: info.size_bytes.max(received),
+        speed_mbs: 0.0,
+        active_threads: 0,
+        message: "下载完成".into(),
+    });
     Ok(zip_path)
 }
 

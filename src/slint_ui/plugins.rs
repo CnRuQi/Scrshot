@@ -223,10 +223,12 @@ pub(crate) fn attach_plugins_tab(
                         if let Some(p) = g.iter_mut().find(|x| x.id == id) {
                             p.status = status;
                             p.progress_percent = pct;
-                            p.status_message = if status == PluginStatus::Downloading && speed > 0.01 {
-                                format!("{pct}% ({speed:.2} MB/s)")
-                            } else {
+                            p.status_message = if !msg.is_empty() {
                                 msg.to_string()
+                            } else if status == PluginStatus::Downloading && speed > 0.01 {
+                                format!("{pct}% · {speed:.2} MB/s")
+                            } else {
+                                format!("{pct}%")
                             };
                         }
                         let snap = g.clone();

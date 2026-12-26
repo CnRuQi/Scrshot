@@ -5,6 +5,9 @@ use std::path::Path;
 use super::paths::portable_config_path;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const DEFAULT_DOWNLOAD_THREADS: u8 = 4;
+pub const MIN_DOWNLOAD_THREADS: u8 = 1;
+pub const MAX_DOWNLOAD_THREADS: u8 = 16;
 
 /// Qt QSettings::IniFormat compatible INI store that preserves unknown sections/keys.
 #[derive(Debug, Clone, Default)]
@@ -469,6 +472,8 @@ pub struct AppConfig {
     pub proxy_protocol: ProxyProtocol,
     pub proxy_host: String,
     pub proxy_port: u16,
+    pub download_threads: u8,
+    pub download_auto_reconnect: bool,
     pub custom_save_dir: String,
     pub last_used_dir: String,
     pub remember_last_dir: bool,
@@ -492,6 +497,8 @@ impl Default for AppConfig {
             proxy_protocol: ProxyProtocol::Http,
             proxy_host: "127.0.0.1".into(),
             proxy_port: 7890,
+            download_threads: DEFAULT_DOWNLOAD_THREADS,
+            download_auto_reconnect: true,
             custom_save_dir: String::new(),
             last_used_dir: String::new(),
             remember_last_dir: true,
@@ -546,6 +553,15 @@ impl AppConfig {
             proxy_protocol: ProxyProtocol::from_i32(ini.get_i32("NetworkProxy", "protocol", 0)),
             proxy_host: if host.is_empty() { "127.0.0.1".into() } else { host },
             proxy_port: port,
+            download_threads: ini
+                .get_i32("Download", "Threads", DEFAULT_DOWNLOAD_THREADS as i32)
+                .clamp(MIN_DOWNLOAD_THREADS as i32, MAX_DOWNLOAD_THREADS as i32)
+                as u8,
+            download_auto_reconnect: ini.get_bool(
+                "Download",
+                "AutoReconnect",
+                d.download_auto_reconnect,
+            ),
             custom_save_dir: ini.get_string("SavePath", "CustomDirectory", "").trim().to_string(),
             last_used_dir: ini.get_string("SavePath", "LastUsedDirectory", "").trim().to_string(),
             remember_last_dir: ini.get_bool("SavePath", "RememberLastDirectory", d.remember_last_dir),
@@ -575,6 +591,13 @@ impl AppConfig {
         ini.set("NetworkProxy", "host", self.proxy_host.trim());
         let port = if self.proxy_port == 0 { 7890 } else { self.proxy_port };
         ini.set_i32("NetworkProxy", "port", port as i32);
+        ini.set_i32(
+            "Download",
+            "Threads",
+            (self.download_threads as i32)
+                .clamp(MIN_DOWNLOAD_THREADS as i32, MAX_DOWNLOAD_THREADS as i32),
+        );
+        ini.set_bool("Download", "AutoReconnect", self.download_auto_reconnect);
         ini.set("SavePath", "CustomDirectory", self.custom_save_dir.trim());
         ini.set("SavePath", "LastUsedDirectory", self.last_used_dir.trim());
         ini.set_bool("SavePath", "RememberLastDirectory", self.remember_last_dir);
@@ -695,5 +718,29 @@ ToolRect=R
 
         let legacy_trans = IniFile::parse("[Translation]\nEngine=Offline\n");
         assert_eq!(AppConfig::from_ini(&legacy_trans).translation_preferred_mode, "Offline");
+    }
+
+    #[test]
+    fn test_download_config_roundtrip_and_clamping() {
+        let def = AppConfig::default();
+        assert_eq!(def.download_threads, DEFAULT_DOWNLOAD_THREADS);
+        assert!(def.download_auto_reconnect);
+
+        let mut ini = IniFile::default();
+        let mut cfg = def.clone();
+        cfg.download_threads = 8;
+        cfg.download_auto_reconnect = false;
+        cfg.write_into(&mut ini);
+
+        let reparsed = IniFile::parse(&ini.serialize());
+        let loaded = AppConfig::from_ini(&reparsed);
+        assert_eq!(loaded.download_threads, 8);
+        assert!(!loaded.download_auto_reconnect);
+
+        let low = IniFile::parse("[Download]\nThreads=0\n");
+        assert_eq!(AppConfig::from_ini(&low).download_threads, MIN_DOWNLOAD_THREADS);
+
+        let high = IniFile::parse("[Download]\nThreads=99\n");
+        assert_eq!(AppConfig::from_ini(&high).download_threads, MAX_DOWNLOAD_THREADS);
     }
 }

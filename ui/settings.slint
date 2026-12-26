@@ -23,7 +23,7 @@ export component SettingsWindow inherits Window {
     default-font-family: "Microsoft YaHei UI";
 
     in-out property <int> active-tab: 0;
-    in property <string> app-version: "2.1.2";
+    in property <string> app-version: "2.1.3";
 
     // General tab bindings
     in-out property <bool> auto-start: false;
@@ -40,6 +40,8 @@ export component SettingsWindow inherits Window {
     in-out property <string> proxy-port: "7890";
     in-out property <string> proxy-test-msg: "未测试";
     in-out property <int> proxy-test-state: 0; // 0=idle, 1=testing, 2=ok, 3=fail
+    in-out property <int> download-threads-index: 2; // 0=1, 1=2, 2=4, 3=8, 4=16
+    in-out property <bool> download-auto-reconnect: true;
     in-out property <bool> auto-check-update: true;
     in-out property <int> update-check-state: 0; // 0=idle, 1=checking, 2=up-to-date, 3=available, 4=error
     in-out property <string> update-check-msg: "";
@@ -592,7 +594,49 @@ export component SettingsWindow inherits Window {
 
                                 MInsetDivider { inset-left: 50px; }
 
-                                // 8. 软件版本与更新
+                                // 8. 多线程下载与断线重连
+                                VerticalLayout {
+                                    padding-top: 12px;
+                                    padding-bottom: 8px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            MIconBadge {
+                                                icon: @image-url("../resources/icons/ui/ui_download.svg");
+                                                accent: true;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text { text: "多线程下载与断线重连"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "分片并发加速插件与更新包下载，支持断点续传"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            ComboBox {
+                                                width: 196px;
+                                                height: 34px;
+                                                model: ["单线程 (1 路)", "2 线程并发", "4 线程并发 (推荐)", "8 线程并发", "16 线程并发"];
+                                                current-index <=> root.download-threads-index;
+                                            }
+                                        }
+                                    }
+                                    MSwitchRow {
+                                        title: "网络变化自动重连";
+                                        desc: "检测网络切换、代理变更或连接中断时自动重建连接并断点续传";
+                                        indent-without-icon: true;
+                                        compact: true;
+                                        checked <=> root.download-auto-reconnect;
+                                    }
+                                }
+
+                                MInsetDivider { inset-left: 50px; }
+
+                                // 9. 软件版本与更新
                                 VerticalLayout {
                                     padding-top: 12px;
                                     padding-bottom: 8px;

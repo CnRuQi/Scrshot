@@ -1,6 +1,7 @@
 pub mod char_edit;
 pub mod clipboard;
 pub mod config;
+pub mod downloader;
 pub mod formula;
 pub mod fund_sniffer;
 pub mod hotkey;

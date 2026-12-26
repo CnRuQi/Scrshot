@@ -166,8 +166,42 @@ pub(crate) fn resolve_proxy_url(
     }
 }
 
+pub fn current_effective_proxy_url(cfg: &AppConfig) -> Option<String> {
+    resolve_proxy_url(
+        cfg.proxy_type,
+        cfg.proxy_protocol,
+        &cfg.proxy_host,
+        cfg.proxy_port,
+    )
+    .ok()
+    .flatten()
+}
+
 pub fn build_ureq_agent(cfg: &AppConfig, timeout_secs: u64) -> ureq::Agent {
     build_ureq_agent_for(cfg.proxy_type, cfg.proxy_protocol, &cfg.proxy_host, cfg.proxy_port, timeout_secs)
+}
+
+pub fn build_download_ureq_agent(
+    cfg: &AppConfig,
+    connect_timeout_secs: u64,
+    read_timeout_secs: u64,
+) -> ureq::Agent {
+    let connect = connect_timeout_secs.max(1);
+    let read = read_timeout_secs.max(1);
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(connect))
+        .timeout_read(Duration::from_secs(read))
+        .timeout_write(Duration::from_secs(read))
+        .redirects(10)
+        .max_idle_connections(4)
+        .max_idle_connections_per_host(2);
+
+    if let Some(url) = current_effective_proxy_url(cfg) {
+        if let Ok(p) = ureq::Proxy::new(&url) {
+            builder = builder.proxy(p);
+        }
+    }
+    builder.build()
 }
 
 fn build_ureq_agent_for(
