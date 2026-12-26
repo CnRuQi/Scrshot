@@ -1,6 +1,6 @@
 [package]
 name = "scrshot"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "面向 Windows 的轻量低延迟截贴图、长截图、GIF 录屏、离线 OCR 与数学公式识别工具 (Rust + Win32/Direct2D + Slint)"

@@ -498,7 +498,7 @@ impl Default for AppConfig {
             auto_check_update: true,
             auto_start: false,
             silent_start: false,
-            ocr_preferred_engine: "WindowsMedia".into(),
+            ocr_preferred_engine: "RapidOCR".into(),
             translation_preferred_mode: "Online".into(),
             hotkeys: HotkeyConfigData::default(),
         }
@@ -516,6 +516,26 @@ impl AppConfig {
         let host = ini.get_string("NetworkProxy", "host", &d.proxy_host).trim().to_string();
         let raw_port = ini.get_u16("NetworkProxy", "port", d.proxy_port);
         let port = if raw_port == 0 { d.proxy_port } else { raw_port };
+        let ocr_pref = [
+            ini.get("Ocr", "PreferredEngine"),
+            ini.get("Ocr", "Engine"),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or(&d.ocr_preferred_engine)
+        .to_string();
+        let trans_pref = [
+            ini.get("Translation", "PreferredMode"),
+            ini.get("Translation", "Engine"),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or(&d.translation_preferred_mode)
+        .to_string();
         Self {
             theme_mode: ThemeMode::from_str(&ini.get_string("Theme", "Mode", "Auto")),
             enable_smart_snapping: ini.get_bool("Snapping", "EnableSmartSnapping", d.enable_smart_snapping),
@@ -532,8 +552,8 @@ impl AppConfig {
             auto_check_update: ini.get_bool("Update", "AutoCheckOnStartup", d.auto_check_update),
             auto_start: ini.get_bool("Startup", "AutoStart", d.auto_start),
             silent_start: ini.get_bool("Startup", "SilentStart", d.silent_start),
-            ocr_preferred_engine: ini.get_string("Ocr", "PreferredEngine", &d.ocr_preferred_engine),
-            translation_preferred_mode: ini.get_string("Translation", "PreferredMode", &d.translation_preferred_mode),
+            ocr_preferred_engine: ocr_pref,
+            translation_preferred_mode: trans_pref,
             hotkeys: HotkeyConfigData::load_from(ini),
         }
     }
@@ -562,7 +582,9 @@ impl AppConfig {
         ini.set_bool("Startup", "AutoStart", self.auto_start);
         ini.set_bool("Startup", "SilentStart", self.silent_start);
         ini.set("Ocr", "PreferredEngine", &self.ocr_preferred_engine);
+        ini.set("Ocr", "Engine", &self.ocr_preferred_engine);
         ini.set("Translation", "PreferredMode", &self.translation_preferred_mode);
+        ini.set("Translation", "Engine", &self.translation_preferred_mode);
         self.hotkeys.save_into(ini);
     }
 }
@@ -662,5 +684,16 @@ ToolRect=R
 
         let _ = fs::remove_file(&target);
         let _ = fs::remove_dir(&tmp_dir);
+    }
+
+    #[test]
+    fn test_ocr_default_and_legacy_ini_keys() {
+        assert_eq!(AppConfig::default().ocr_preferred_engine, "RapidOCR");
+
+        let legacy_ocr = IniFile::parse("[Ocr]\nEngine=RapidOCR\n");
+        assert_eq!(AppConfig::from_ini(&legacy_ocr).ocr_preferred_engine, "RapidOCR");
+
+        let legacy_trans = IniFile::parse("[Translation]\nEngine=Offline\n");
+        assert_eq!(AppConfig::from_ini(&legacy_trans).translation_preferred_mode, "Offline");
     }
 }

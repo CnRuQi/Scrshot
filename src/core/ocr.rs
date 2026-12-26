@@ -280,6 +280,41 @@ impl Drop for ComGuard {
 }
 
 #[cfg(windows)]
+pub fn is_windows_ocr_ready() -> bool {
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let _com_guard = ComGuard(com_hr.is_ok());
+
+    OcrEngine::AvailableRecognizerLanguages()
+        .ok()
+        .is_some_and(|l| l.Size().unwrap_or(0) > 0)
+        || OcrEngine::TryCreateFromUserProfileLanguages().is_ok()
+}
+
+#[cfg(not(windows))]
+pub fn is_windows_ocr_ready() -> bool {
+    false
+}
+
+pub fn select_ocr_engine(preferred: &str, rapid_ok: bool, win_ocr_ok: bool) -> &'static str {
+    if preferred == "WindowsMedia" {
+        if win_ocr_ok {
+            "WindowsMedia"
+        } else if rapid_ok {
+            "RapidOCR"
+        } else {
+            "WindowsMedia"
+        }
+    } else if rapid_ok {
+        "RapidOCR"
+    } else {
+        "WindowsMedia"
+    }
+}
+
+#[cfg(windows)]
 fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResult {
     use windows::core::HSTRING;
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
@@ -307,38 +342,34 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
     let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let _com_guard = ComGuard(com_hr.is_ok());
 
-    let langs = match OcrEngine::AvailableRecognizerLanguages() {
-        Ok(l) => l,
-        Err(e) => {
-            res.error_message = format!("枚举系统 OCR 语言失败: {e}");
-            return res;
-        }
-    };
-
     let mut engine: Option<OcrEngine> = None;
-    let count = langs.Size().unwrap_or(0);
-    for i in 0..count {
-        if let Ok(lang) = langs.GetAt(i) {
-            if let Ok(tag) = lang.LanguageTag() {
-                if tag.to_string().to_ascii_lowercase().contains("zh") {
-                    if let Ok(e) = OcrEngine::TryCreateFromLanguage(&lang) {
-                        engine = Some(e);
-                        break;
+    if let Ok(langs) = OcrEngine::AvailableRecognizerLanguages() {
+        let count = langs.Size().unwrap_or(0);
+        for i in 0..count {
+            if let Ok(lang) = langs.GetAt(i) {
+                if let Ok(tag) = lang.LanguageTag() {
+                    if tag.to_string().to_ascii_lowercase().contains("zh") {
+                        if let Ok(e) = OcrEngine::TryCreateFromLanguage(&lang) {
+                            engine = Some(e);
+                            break;
+                        }
                     }
                 }
             }
         }
-    }
-    if engine.is_none() {
+        if engine.is_none() {
+            engine = OcrEngine::TryCreateFromUserProfileLanguages().ok();
+        }
+        if engine.is_none() && count > 0 {
+            if let Ok(lang) = langs.GetAt(0) {
+                engine = OcrEngine::TryCreateFromLanguage(&lang).ok();
+            }
+        }
+    } else {
         engine = OcrEngine::TryCreateFromUserProfileLanguages().ok();
     }
-    if engine.is_none() && count > 0 {
-        if let Ok(lang) = langs.GetAt(0) {
-            engine = OcrEngine::TryCreateFromLanguage(&lang).ok();
-        }
-    }
     let Some(engine) = engine else {
-        res.error_message = "当前 Windows 系统未检测到可用的 OCR 识别语言包".into();
+        res.error_message = "当前 Windows 系统未安装可用的 OCR 语言包（可切换为 RapidOCR 离线引擎，或在 Windows「设置 → 时间和语言 → 语言」中安装 OCR 语言包）".into();
         return res;
     };
 
@@ -489,19 +520,27 @@ pub fn recognize_with_engine(engine: &str, bgra: &[u8], width: u32, height: u32,
 }
 
 pub fn recognize_auto(bgra: &[u8], width: u32, height: u32, dpr: f64, preferred: &str) -> (OcrResult, String) {
-    if preferred == "RapidOCR" && is_rapidocr_ready() {
-        return recognize_with_engine("RapidOCR", bgra, width, height, dpr);
-    }
-    if preferred == "WindowsMedia" {
-        return recognize_with_engine("WindowsMedia", bgra, width, height, dpr);
-    }
-    if is_rapidocr_ready() {
-        let r = recognize_rapidocr(bgra, width, height, dpr);
-        if r.success {
-            return (r, "RapidOCR".into());
+    let rapid_ok = is_rapidocr_ready();
+    let win_ok = is_windows_ocr_ready();
+    let primary = select_ocr_engine(preferred, rapid_ok, win_ok);
+    let (res, used) = recognize_with_engine(primary, bgra, width, height, dpr);
+    if !res.success {
+        if primary == "WindowsMedia" && rapid_ok {
+            let fb = recognize_rapidocr(bgra, width, height, dpr);
+            if fb.success {
+                return (fb, "RapidOCR".into());
+            }
+        } else if primary == "RapidOCR" && win_ok {
+            #[cfg(windows)]
+            {
+                let fb = recognize_windows_media_ocr(bgra, width, height, dpr);
+                if fb.success {
+                    return (fb, "WindowsMedia".into());
+                }
+            }
         }
     }
-    recognize_with_engine("WindowsMedia", bgra, width, height, dpr)
+    (res, used)
 }
 
 pub fn format_ocr_text(raw: &str, merge_paragraphs: bool, remove_spaces: bool) -> String {
@@ -593,5 +632,15 @@ mod tests {
     #[test]
     fn test_format_ocr_text_multi_spaces() {
         assert_eq!(format_ocr_text("你   \t  好  world", false, true), "你好  world");
+    }
+
+    #[test]
+    fn test_select_ocr_engine() {
+        assert_eq!(select_ocr_engine("WindowsMedia", true, false), "RapidOCR");
+        assert_eq!(select_ocr_engine("WindowsMedia", true, true), "WindowsMedia");
+        assert_eq!(select_ocr_engine("WindowsMedia", false, false), "WindowsMedia");
+        assert_eq!(select_ocr_engine("RapidOCR", true, true), "RapidOCR");
+        assert_eq!(select_ocr_engine("RapidOCR", false, true), "WindowsMedia");
+        assert_eq!(select_ocr_engine("", true, false), "RapidOCR");
     }
 }

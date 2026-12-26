@@ -30,6 +30,7 @@ export component OcrWindow inherits Window {
     in-out property <bool> remove-spaces: false;
     in-out property <bool> is-ocr-loading: false;
     in-out property <string> ocr-error: "";
+    in-out property <string> ocr-error-action-label: "";
     in-out property <string> recognized-text: "正在识别文字中…";
 
     in-out property <int> trans-mode-index: 0; // 0=Online, 1=Offline
@@ -50,6 +51,7 @@ export component OcrWindow inherits Window {
     callback engine-changed(int);
     callback format-changed(bool, bool);
     callback retry-ocr-clicked();
+    callback ocr-error-action-clicked();
     callback trans-mode-changed(int);
     callback translate-clicked();
     callback copy-orig-clicked(string);
@@ -213,6 +215,16 @@ export component OcrWindow inherits Window {
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
+                            }
+                            if root.ocr-error-action-label != "": VerticalLayout {
+                                alignment: center;
+                                MButton {
+                                    label: root.ocr-error-action-label;
+                                    primary: true;
+                                    width: 108px;
+                                    height: 26px;
+                                    clicked => { root.ocr-error-action-clicked(); }
+                                }
                             }
                             VerticalLayout {
                                 alignment: center;

@@ -4,7 +4,10 @@ use crate::core::config::AppConfig;
 use crate::core::fund_sniffer::sniff_fund;
 use crate::core::image_exporter::{bgra_to_rgba, load_image_to_bgra};
 use crate::core::ipc::{notify_daemon, WM_IPC_OPEN_PLUGINS};
-use crate::core::ocr::{format_ocr_text, is_rapidocr_ready, recognize_with_engine};
+use crate::core::ocr::{
+    format_ocr_text, is_rapidocr_ready, is_windows_ocr_ready, recognize_with_engine,
+    select_ocr_engine,
+};
 use crate::core::theme::is_dark_mode;
 use crate::core::translation::{
     is_offline_translation_exe_ready, is_offline_translation_ready, language_pairs,
@@ -49,6 +52,7 @@ fn apply_trans_badge(w: &OcrWindow, mode_idx: i32, offline_ready: bool) {
 fn apply_ocr_result(
     w: &OcrWindow,
     res: &OcrResult,
+    used_engine: &str,
     raw_slot: &Arc<Mutex<String>>,
     fund_slot: &Arc<Mutex<String>>,
 ) {
@@ -70,6 +74,7 @@ fn apply_ocr_result(
 
     if res.success {
         w.set_ocr_error("".into());
+        w.set_ocr_error_action_label("".into());
         *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = res.full_text.clone();
         let formatted = format_ocr_text(&res.full_text, w.get_merge_paragraphs(), w.get_remove_spaces());
         w.set_recognized_text(formatted.clone().into());
@@ -92,6 +97,15 @@ fn apply_ocr_result(
         *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
         w.set_recognized_text("".into());
         w.set_ocr_error(format!("识别失败：{}", res.error_message).into());
+        let rapid_now = is_rapidocr_ready();
+        let action_lbl = if used_engine == "WindowsMedia" && rapid_now {
+            "切换 RapidOCR"
+        } else if !rapid_now {
+            "安装 RapidOCR"
+        } else {
+            ""
+        };
+        w.set_ocr_error_action_label(action_lbl.into());
         w.set_stats_text("字数: 0  |  行数: 0".into());
         w.set_fund_label("".into());
     }
@@ -108,7 +122,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     // RAII guard ensures --delete-image temp handoff file is always deleted even on early error return.
     let mut img_guard = TempFileGuard::new(if delete_img { image_path.clone() } else { None });
 
-    let cfg = AppConfig::load();
+    let mut cfg = AppConfig::load();
     let dark = cli_theme_override(is_dark_mode(cfg.theme_mode));
     let Ok(win) = OcrWindow::new() else {
         return 1;
@@ -116,13 +130,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     win.global::<Theme>().invoke_sync_palette(dark);
 
     let rapid_ok = is_rapidocr_ready();
+    let win_ocr_ok = if smoke_test { true } else { is_windows_ocr_ready() };
     let rapid_state = Arc::new(AtomicBool::new(rapid_ok));
     set_engine_list(&win, rapid_ok);
-    let init_eng = if rapid_ok && cfg.ocr_preferred_engine != "WindowsMedia" {
-        "RapidOCR"
-    } else {
-        "WindowsMedia"
-    };
+    let init_eng = select_ocr_engine(&cfg.ocr_preferred_engine, rapid_ok, win_ocr_ok);
+    if !smoke_test && init_eng == "RapidOCR" && cfg.ocr_preferred_engine == "WindowsMedia" {
+        cfg.ocr_preferred_engine = "RapidOCR".into();
+        let _ = cfg.save();
+    }
     win.set_engine_index(if rapid_ok && init_eng == "WindowsMedia" { 1 } else { 0 });
 
     let pairs: Vec<SharedString> = language_pairs()
@@ -185,12 +200,13 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let raw_c = current_raw.clone();
         let fund_c = fund_code.clone();
         let seq_c = req_seq.clone();
-        move |w_weak: slint::Weak<OcrWindow>, engine_key: String, force_refresh: bool| {
+        let rapid_c = rapid_state.clone();
+        move |w_weak: slint::Weak<OcrWindow>, engine_key: String, force_refresh: bool, allow_fallback: bool| {
             let my_seq = seq_c.fetch_add(1, Ordering::SeqCst) + 1;
             if !force_refresh {
                 if let Some(hit) = cache_c.lock().unwrap_or_else(|e| e.into_inner()).get(&engine_key).cloned() {
                     if let Some(w) = w_weak.upgrade() {
-                        apply_ocr_result(&w, &hit, &raw_c, &fund_c);
+                        apply_ocr_result(&w, &hit, &engine_key, &raw_c, &fund_c);
                     }
                     return;
                 }
@@ -200,29 +216,59 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                     w.set_is_ocr_loading(false);
                     w.set_recognized_text("".into());
                     w.set_ocr_error("未能加载截图图像数据".into());
+                    w.set_ocr_error_action_label("".into());
                 }
                 return;
             };
             if let Some(w) = w_weak.upgrade() {
                 w.set_is_ocr_loading(true);
                 w.set_ocr_error("".into());
+                w.set_ocr_error_action_label("".into());
                 w.set_recognized_text("正在识别文字中…".into());
             }
             let cache_t = cache_c.clone();
             let raw_t = raw_c.clone();
             let fund_t = fund_c.clone();
             let seq_t = seq_c.clone();
+            let rapid_t = rapid_c.clone();
             std::thread::spawn(move || {
-                let (res, used) = recognize_with_engine(&engine_key, &bgra, iw, ih, dpr);
+                let (mut res, mut used) = recognize_with_engine(&engine_key, &bgra, iw, ih, dpr);
+                if !res.success && allow_fallback {
+                    if engine_key == "WindowsMedia" && is_rapidocr_ready() {
+                        let (fb, fb_used) = recognize_with_engine("RapidOCR", &bgra, iw, ih, dpr);
+                        if fb.success {
+                            res = fb;
+                            used = fb_used;
+                        }
+                    } else if engine_key == "RapidOCR" && is_windows_ocr_ready() {
+                        let (fb, fb_used) = recognize_with_engine("WindowsMedia", &bgra, iw, ih, dpr);
+                        if fb.success {
+                            res = fb;
+                            used = fb_used;
+                        }
+                    }
+                }
                 if res.success {
-                    cache_t.lock().unwrap_or_else(|e| e.into_inner()).insert(used, res.clone());
+                    cache_t.lock().unwrap_or_else(|e| e.into_inner()).insert(used.clone(), res.clone());
                 }
                 if seq_t.load(Ordering::SeqCst) != my_seq {
                     return;
                 }
+                let req_key = engine_key;
                 let _ = slint::invoke_from_event_loop(move || {
+                    if seq_t.load(Ordering::SeqCst) != my_seq {
+                        return;
+                    }
                     if let Some(w) = w_weak.upgrade() {
-                        apply_ocr_result(&w, &res, &raw_t, &fund_t);
+                        if res.success && used != req_key {
+                            let now_ready = is_rapidocr_ready();
+                            let prev_ready = rapid_t.swap(now_ready, Ordering::AcqRel);
+                            if prev_ready != now_ready {
+                                set_engine_list(&w, now_ready);
+                            }
+                            w.set_engine_index(if now_ready && used == "WindowsMedia" { 1 } else { 0 });
+                        }
+                        apply_ocr_result(&w, &res, &used, &raw_t, &fund_t);
                     }
                 });
             });
@@ -230,7 +276,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     };
 
     if !smoke_test && img_data.is_some() {
-        launch_ocr(win.as_weak(), init_eng.to_string(), false);
+        launch_ocr(win.as_weak(), init_eng.to_string(), false, true);
     } else if smoke_test {
         win.set_is_ocr_loading(false);
         win.set_recognized_text(format!("Scrshot v{} OCR 烟雾测试", crate::core::config::APP_VERSION).into());
@@ -277,7 +323,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             let mut c = AppConfig::load();
             c.ocr_preferred_engine = key.into();
             let _ = c.save();
-            launch_c(weak.clone(), key.to_string(), false);
+            launch_c(weak.clone(), key.to_string(), false, false);
         });
     }
 
@@ -299,7 +345,31 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             } else {
                 "WindowsMedia"
             };
-            launch_c(weak.clone(), key.to_string(), true);
+            launch_c(weak.clone(), key.to_string(), true, false);
+        });
+    }
+
+    {
+        let weak = win.as_weak();
+        let inst = instance_name.to_string();
+        let launch_c = launch_ocr.clone();
+        let rapid_c = rapid_state.clone();
+        win.on_ocr_error_action_clicked(move || {
+            if is_rapidocr_ready() {
+                let prev_ready = rapid_c.swap(true, Ordering::AcqRel);
+                if let Some(w) = weak.upgrade() {
+                    if !prev_ready {
+                        set_engine_list(&w, true);
+                    }
+                    w.set_engine_index(0);
+                }
+                let mut c = AppConfig::load();
+                c.ocr_preferred_engine = "RapidOCR".into();
+                let _ = c.save();
+                launch_c(weak.clone(), "RapidOCR".to_string(), false, false);
+            } else {
+                notify_daemon(&inst, WM_IPC_OPEN_PLUGINS);
+            }
         });
     }
 

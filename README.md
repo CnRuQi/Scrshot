@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.0-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.1-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.0 安装包 **8.90 MB**、便携包 **10.43 MB**，解压目录仅 **22.64 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.1 安装包 **8.91 MB**、便携包 **10.44 MB**，解压目录仅 **22.69 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.0** 发行包：
+请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.1** 发行包：
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.0-windows-x64.exe`** | 8.90 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.0-windows-x64.zip`** | 10.43 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.1-windows-x64.exe`** | 8.91 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.1-windows-x64.zip`** | 10.44 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -100,7 +100,7 @@
 | 常驻工作集 (`WorkingSet64`) | 103.06 MB | **6.40 MiB** | **-93.8%** |
 | 进程句柄数 | 1,128 | **194** | **-82.8%** |
 
-> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.0 实测：安装包 **8.90 MB**、便携包 **10.43 MB**（单文件 `scrshot.exe` **22.64 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**。
+> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.1 实测：安装包 **8.91 MB**、便携包 **10.44 MB**（单文件 `scrshot.exe` **22.69 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**（采样自 v2.1.0）。
 
 ---
 
@@ -264,6 +264,10 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.1 (2026-12-26)
+- **修复默认 OCR 引擎选择与旧配置兼容性**（`src/core/config.rs`）：默认首选 OCR 引擎恢复为 `RapidOCR`；读取 `[Ocr] PreferredEngine` 与 `[Translation] PreferredMode` 时兼容回退旧版 `[Ocr] Engine` 与 `[Translation] Engine` 键，保存时双写新旧键；新增单元测试覆盖。
+- **修复未安装 Windows OCR 语言包时的报错与无回退问题**（`src/core/ocr.rs`、`src/slint_ui/ocr.rs`、`ui/ocr.slint`）：新增 `is_windows_ocr_ready()` 与 `select_ocr_engine()`，`recognize_auto` 改为双引擎互为回退并优化缺失语言包提示；OCR 窗口启动时按真实可用性选择引擎，在 `WindowsMedia` 不可用且 `RapidOCR` 就绪时自动切换并自愈写回 `scrshot.ini`；识别失败横幅新增一键 **`切换 RapidOCR` / `安装 RapidOCR`** 按钮。
 
 ### v2.1.0 (2026-12-26)
 - **全仓库体检修复与精简**：系统修复核心、Win32/Direct2D 与 Slint UI 审计发现的全部问题，并大幅精简冗余资源、旧脚本与安装包载荷。
