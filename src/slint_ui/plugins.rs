@@ -27,8 +27,6 @@ fn status_code(s: PluginStatus) -> i32 {
 fn icon_kind(id: &str) -> i32 {
     if id.contains("latex") {
         2
-    } else if id.contains("gif") {
-        3
     } else if id.contains("trans") {
         1
     } else {
@@ -64,10 +62,18 @@ pub(crate) fn build_rows(list: &[PluginInfo], query: &str, category: &str) -> Ve
 pub(crate) fn attach_plugins_tab(
     win: &SettingsWindow,
     instance_name: &str,
-    cfg_provider: Arc<dyn Fn() -> AppConfig + Send + Sync>,
-) {
+    cfg_provider: Rc<dyn Fn() -> AppConfig>,
+) -> Arc<dyn Fn() + Send + Sync> {
     let state: Arc<Mutex<Vec<PluginInfo>>> = Arc::new(Mutex::new(default_catalog()));
     let cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let cancel_all = {
+        let cn = cancels.clone();
+        Arc::new(move || {
+            for flag in cn.lock().unwrap_or_else(|e| e.into_inner()).values() {
+                flag.store(true, Ordering::Relaxed);
+            }
+        })
+    };
 
     {
         let g = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -119,31 +125,52 @@ pub(crate) fn attach_plugins_tab(
         let st = state.clone();
         let inst = instance_name.to_string();
         win.on_plugin_import_zip_clicked(move || {
-            if let Some(zip_path) =
+            let Some(zip_path) =
                 pick_open_file_dialog("选择离线插件 ZIP 包", &[("ZIP 压缩包 (*.zip)", "*.zip")])
-            {
+            else {
+                return;
+            };
+            if let Some(w) = weak.upgrade() {
+                w.set_plugin_toast_is_error(false);
+                w.set_plugin_toast_msg("正在校验并解压导入本地插件…".into());
+            }
+            let st_t = st.clone();
+            let weak_t = weak.clone();
+            let inst_t = inst.clone();
+            std::thread::spawn(move || {
                 let res = install_from_local_zip(&zip_path);
-                let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
-                for p in g.iter_mut() {
-                    refresh_single_status(p);
-                }
-                if let Some(w) = weak.upgrade() {
-                    let q = w.get_plugin_search_text().to_string();
-                    let cat = w.get_plugin_selected_category().to_string();
-                    w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
-                    match res {
-                        Ok(_) => {
-                            notify_daemon(&inst, WM_IPC_PLUGINS_CHANGED);
-                            w.set_plugin_toast_is_error(false);
-                            w.set_plugin_toast_msg("本地插件导入成功并已热生效！".into());
-                        }
-                        Err(e) => {
-                            w.set_plugin_toast_is_error(true);
-                            w.set_plugin_toast_msg(format!("导入失败：{e}").into());
+                let snap = {
+                    let mut g = st_t.lock().unwrap_or_else(|e| e.into_inner());
+                    for p in g.iter_mut() {
+                        if !matches!(p.status, PluginStatus::Downloading | PluginStatus::Extracting) {
+                            refresh_single_status(p);
                         }
                     }
+                    g.clone()
+                };
+                if res.is_ok() {
+                    notify_daemon(&inst_t, WM_IPC_PLUGINS_CHANGED);
                 }
-            }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = weak_t.upgrade() {
+                        let q = w.get_plugin_search_text().to_string();
+                        let cat = w.get_plugin_selected_category().to_string();
+                        w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(
+                            &snap, &q, &cat,
+                        )))));
+                        match res {
+                            Ok(_) => {
+                                w.set_plugin_toast_is_error(false);
+                                w.set_plugin_toast_msg("本地插件导入成功并已热生效！".into());
+                            }
+                            Err(e) => {
+                                w.set_plugin_toast_is_error(true);
+                                w.set_plugin_toast_msg(format!("导入失败：{e}").into());
+                            }
+                        }
+                    }
+                });
+            });
         });
     }
 
@@ -268,24 +295,47 @@ pub(crate) fn attach_plugins_tab(
         let inst = instance_name.to_string();
         win.on_plugin_uninstall_clicked(move |id_s| {
             let id = id_s.to_string();
-            let _ = uninstall_plugin(&id);
+            let res = uninstall_plugin(&id);
             let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut still_installed = false;
             if let Some(p) = g.iter_mut().find(|x| x.id == id) {
                 refresh_single_status(p);
-                p.status = PluginStatus::NotInstalled;
-                p.status_message = "已卸载".into();
-                p.progress_percent = 0;
+                if p.status == PluginStatus::Installed {
+                    still_installed = true;
+                } else if res.is_ok() {
+                    p.status = PluginStatus::NotInstalled;
+                    p.status_message = "已卸载".into();
+                    p.progress_percent = 0;
+                } else if let Err(ref e) = res {
+                    p.status_message = format!("卸载失败：{e}");
+                }
             }
             if let Some(w) = weak.upgrade() {
                 let q = w.get_plugin_search_text().to_string();
                 let cat = w.get_plugin_selected_category().to_string();
                 w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
-                w.set_plugin_toast_is_error(false);
-                w.set_plugin_toast_msg("插件已卸载".into());
+                match (&res, still_installed) {
+                    (Err(e), _) => {
+                        w.set_plugin_toast_is_error(true);
+                        w.set_plugin_toast_msg(format!("卸载失败：{e}").into());
+                    }
+                    (Ok(()), true) => {
+                        w.set_plugin_toast_is_error(true);
+                        w.set_plugin_toast_msg("卸载未完全清除（插件文件可能仍被占用），请关闭相关窗口后重试".into());
+                    }
+                    (Ok(()), false) => {
+                        w.set_plugin_toast_is_error(false);
+                        w.set_plugin_toast_msg("插件已卸载".into());
+                    }
+                }
             }
-            notify_daemon(&inst, WM_IPC_PLUGINS_CHANGED);
+            if res.is_ok() && !still_installed {
+                notify_daemon(&inst, WM_IPC_PLUGINS_CHANGED);
+            }
         });
     }
+
+    cancel_all
 }
 
 #[cfg(test)]

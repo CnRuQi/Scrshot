@@ -1,14 +1,13 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::path::{Component, Path};
-use std::process::Command;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::config::{AppConfig, APP_VERSION};
-use super::formula::{find_file_recursive, run_command_with_timeout, sanitize_filename_token, TempFileGuard};
-use super::paths::{exe_dir, plugins_root_dir, temp_dir};
+use super::formula::{find_file_recursive, sanitize_filename_token};
+use super::paths::{exe_dir, plugin_search_roots, plugins_root_dir, temp_dir, TempFileGuard};
 use super::proxy::build_ureq_agent;
 
 const MAX_ZIP_ENTRIES: usize = 4096;
@@ -39,9 +38,6 @@ pub struct PluginInfo {
     pub status: PluginStatus,
     pub status_message: String,
     pub progress_percent: i32,
-    pub downloaded_bytes: u64,
-    pub total_bytes: u64,
-    pub speed_mbs: f64,
 }
 
 pub fn default_catalog() -> Vec<PluginInfo> {
@@ -54,14 +50,11 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             size_display: "74 MB".into(),
             size_bytes: 77_699_733,
             download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-rapidocr-engine.zip".into(),
-            install_subdir: "plugins/ocr".into(),
+            install_subdir: "ocr".into(),
             check_relative_file: "RapidOCR-json.exe".into(),
             status: PluginStatus::NotInstalled,
             status_message: "未安装".into(),
             progress_percent: 0,
-            downloaded_bytes: 0,
-            total_bytes: 77_699_733,
-            speed_mbs: 0.0,
         },
         PluginInfo {
             id: "translation-en-zh".into(),
@@ -71,31 +64,11 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             size_display: "45 KB".into(),
             size_bytes: 46_035,
             download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip".into(),
-            install_subdir: "plugins/translation".into(),
+            install_subdir: "translation".into(),
             check_relative_file: "translator-engine.exe".into(),
             status: PluginStatus::NotInstalled,
             status_message: "未安装".into(),
             progress_percent: 0,
-            downloaded_bytes: 0,
-            total_bytes: 46_035,
-            speed_mbs: 0.0,
-        },
-        PluginInfo {
-            id: "gif-recorder".into(),
-            name: "GIF 动态高帧率录屏扩展包".into(),
-            category: "录屏扩展".into(),
-            description: "为 Scrshot 扩展区域/全屏动态 GIF 高速录制功能，支持自定义帧率、框选录制与动图导出。".into(),
-            size_display: "16 KB".into(),
-            size_bytes: 16_328,
-            download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-gif-recorder.zip".into(),
-            install_subdir: "plugins/recorder".into(),
-            check_relative_file: "gif-recorder.exe".into(),
-            status: PluginStatus::NotInstalled,
-            status_message: "未安装".into(),
-            progress_percent: 0,
-            downloaded_bytes: 0,
-            total_bytes: 16_328,
-            speed_mbs: 0.0,
         },
         PluginInfo {
             id: "latex-ocr-engine".into(),
@@ -105,14 +78,11 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             size_display: "157 MB".into(),
             size_bytes: 164_191_100,
             download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-latex-ocr.zip".into(),
-            install_subdir: "plugins/latex_ocr".into(),
+            install_subdir: "latex_ocr".into(),
             check_relative_file: "rapid_latex_ocr.exe".into(),
             status: PluginStatus::NotInstalled,
             status_message: "未安装".into(),
             progress_percent: 0,
-            downloaded_bytes: 0,
-            total_bytes: 164_191_100,
-            speed_mbs: 0.0,
         },
     ];
     for p in &mut list {
@@ -121,44 +91,62 @@ pub fn default_catalog() -> Vec<PluginInfo> {
     list
 }
 
+fn plugin_exe_targets(id: &str) -> &'static [&'static str] {
+    match id {
+        "translation-en-zh" => &[
+            "translator-engine.exe",
+            "offline-translator.exe",
+            "ctranslate2-runner.exe",
+            "marian-cli.exe",
+        ],
+        "rapidocr-engine" => &["RapidOCR-json.exe", "rapidocr.exe"],
+        "latex-ocr-engine" => &["rapid_latex_ocr.exe", "latex_ocr.exe", "latex-ocr.exe"],
+        _ => &[],
+    }
+}
+
+fn plugin_legacy_dirs(id: &str) -> &'static [&'static str] {
+    match id {
+        "translation-en-zh" => &["translation", "scrshot-plugin-translation-en-zh"],
+        "rapidocr-engine" => &["ocr", "rapidocr", "scrshot-plugin-rapidocr-engine"],
+        "latex-ocr-engine" => &["latex_ocr", "scrshot-plugin-latex-ocr"],
+        _ => &[],
+    }
+}
+
+fn is_plugin_installed_in_roots(info: &PluginInfo, roots: &[PathBuf]) -> bool {
+    let targets = plugin_exe_targets(&info.id);
+    for root in roots {
+        let target_dir = root.join(&info.install_subdir);
+        if target_dir.join(&info.check_relative_file).is_file() {
+            return true;
+        }
+        if info.id == "translation-en-zh" && target_dir.join("models").is_dir() {
+            return true;
+        }
+        for sub in plugin_legacy_dirs(&info.id) {
+            let d = root.join(sub);
+            for t in targets {
+                if d.join(t).is_file() {
+                    return true;
+                }
+            }
+        }
+        if !targets.is_empty() && find_file_recursive(root, targets).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn refresh_single_status(info: &mut PluginInfo) {
-    let app = exe_dir();
-    let target_dir = app.join(&info.install_subdir);
-    let target_file = target_dir.join(&info.check_relative_file);
+    let mut roots = plugin_search_roots();
+    let app_rapid = exe_dir().join("rapidocr");
+    if info.id == "rapidocr-engine" && app_rapid.is_dir() && !roots.contains(&app_rapid) {
+        roots.push(app_rapid);
+    }
 
-    let installed = match info.id.as_str() {
-        "translation-en-zh" => {
-            target_file.is_file()
-                || app.join("plugins/scrshot-plugin-translation-en-zh/translator-engine.exe").is_file()
-                || target_dir.join("offline-translator.exe").is_file()
-                || target_dir.join("ctranslate2-runner.exe").is_file()
-                || target_dir.join("models").is_dir()
-                || find_file_recursive(&plugins_root_dir(), &["translator-engine.exe", "offline-translator.exe", "ctranslate2-runner.exe"]).is_some()
-        }
-        "rapidocr-engine" => {
-            target_file.is_file()
-                || app.join("plugins/scrshot-plugin-rapidocr-engine/RapidOCR-json.exe").is_file()
-                || app.join("plugins/ocr/RapidOCR-json.exe").is_file()
-                || app.join("rapidocr/RapidOCR-json.exe").is_file()
-                || find_file_recursive(&plugins_root_dir(), &["RapidOCR-json.exe", "rapidocr.exe"]).is_some()
-        }
-        "latex-ocr-engine" => {
-            target_file.is_file()
-                || app.join("plugins/scrshot-plugin-latex-ocr/rapid_latex_ocr.exe").is_file()
-                || app.join("plugins/latex_ocr/rapid_latex_ocr.exe").is_file()
-                || app.join("plugins/latex_ocr/latex_ocr.exe").is_file()
-                || find_file_recursive(&plugins_root_dir(), &["rapid_latex_ocr.exe", "latex_ocr.exe", "latex-ocr.exe"]).is_some()
-        }
-        _ => {
-            target_file.is_file()
-                || target_file.is_dir()
-                || app.join("plugins/scrshot-plugin-gif-recorder/gif-recorder.exe").is_file()
-                || app.join("plugins/recorder/gif-recorder.exe").is_file()
-                || find_file_recursive(&plugins_root_dir(), &[info.check_relative_file.as_str()]).is_some()
-        }
-    };
-
-    if installed {
+    if is_plugin_installed_in_roots(info, &roots) {
         info.status = PluginStatus::Installed;
         info.status_message = "已安装并就绪".into();
         info.progress_percent = 100;
@@ -194,125 +182,58 @@ fn is_safe_zip_rel_path(raw_name: &str, enclosed: Option<&Path>) -> bool {
     true
 }
 
-enum ExtractError {
-    Security(String),
-    Unsupported(String),
-    Io(String),
-}
-
-pub fn extract_zip_archive(zip_path: &Path, dest_dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(dest_dir).map_err(|e| format!("创建目标目录失败: {e}"))?;
-
-    // Primary: pure Rust zip extractor (with Zip Slip, symlink, entry-count, and zip-bomb guards)
-    let rust_res = (|| -> Result<(), ExtractError> {
-        let file = File::open(zip_path).map_err(|e| ExtractError::Io(e.to_string()))?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| match e {
-            zip::result::ZipError::UnsupportedArchive(msg) => ExtractError::Unsupported(msg.to_string()),
-            other => ExtractError::Io(other.to_string()),
-        })?;
-        if archive.len() > MAX_ZIP_ENTRIES {
-            return Err(ExtractError::Security(format!(
-                "压缩包条目数量超过安全上限 ({MAX_ZIP_ENTRIES})"
-            )));
-        }
-
-        let mut total_extracted = 0u64;
-        for i in 0..archive.len() {
-            let entry = archive.by_index(i).map_err(|e| match e {
-                zip::result::ZipError::UnsupportedArchive(msg) => ExtractError::Unsupported(msg.to_string()),
-                other => ExtractError::Io(other.to_string()),
-            })?;
-            if entry
-                .unix_mode()
-                .is_some_and(|m| (m & 0o170000) == 0o120000)
-            {
-                return Err(ExtractError::Security("压缩包包含非法符号链接".into()));
-            }
-            let enclosed = entry.enclosed_name();
-            if !is_safe_zip_rel_path(entry.name(), enclosed.as_deref()) {
-                return Err(ExtractError::Security("压缩包包含非法路径 (已拦截 Zip Slip)".into()));
-            }
-            let Some(rel) = enclosed else {
-                return Err(ExtractError::Security("压缩包包含非法路径 (已拦截 Zip Slip)".into()));
-            };
-            let out_path = dest_dir.join(rel);
-            if entry.is_dir() {
-                fs::create_dir_all(&out_path).map_err(|e| ExtractError::Io(e.to_string()))?;
-            } else {
-                if let Some(parent) = out_path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| ExtractError::Io(e.to_string()))?;
-                }
-                let remaining = MAX_TOTAL_EXTRACTED_BYTES.saturating_sub(total_extracted);
-                let file_limit = remaining.min(MAX_SINGLE_FILE_BYTES);
-                if file_limit == 0 {
-                    return Err(ExtractError::Security("压缩包解压体积超过安全上限".into()));
-                }
-                let mut out_file = File::create(&out_path).map_err(|e| ExtractError::Io(e.to_string()))?;
-                let mut limited = entry.take(file_limit.saturating_add(1));
-                let copied = io::copy(&mut limited, &mut out_file).map_err(|e| {
-                    let _ = fs::remove_file(&out_path);
-                    ExtractError::Io(e.to_string())
-                })?;
-                if copied > file_limit {
-                    drop(out_file);
-                    let _ = fs::remove_file(&out_path);
-                    return Err(ExtractError::Security("压缩包解压体积超过安全上限".into()));
-                }
-                total_extracted = total_extracted.saturating_add(copied);
-            }
-        }
-        Ok(())
-    })();
-
-    let err_msg = match rust_res {
-        Ok(()) => return Ok(()),
-        Err(ExtractError::Security(msg)) => return Err(msg),
-        Err(ExtractError::Io(msg)) => return Err(msg),
-        Err(ExtractError::Unsupported(msg)) => msg,
-    };
-
-    // Fallback: Windows built-in bsdtar ONLY for unsupported archive formats, after listing check
-    let mut list_cmd = Command::new("tar.exe");
-    list_cmd.args(["-tf"]).arg(zip_path);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        list_cmd.creation_flags(0x0800_0000);
+fn extract_zip_archive(zip_path: &Path, dest_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dest_dir).map_err(|e| format!("创建插件目录失败: {e}"))?;
+    let file = File::open(zip_path).map_err(|e| format!("打开插件压缩包失败: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("读取压缩包失败: {e}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!("压缩包条目数量超过安全上限 ({MAX_ZIP_ENTRIES})"));
     }
-    let list_out = run_command_with_timeout(&mut list_cmd, Duration::from_secs(15), 2 * 1024 * 1024, 256 * 1024)
-        .map_err(|(_, e)| format!("{err_msg} (tar 预检失败: {e})"))?;
-    if !list_out.success {
-        return Err(err_msg);
-    }
-    let listing = String::from_utf8_lossy(&list_out.stdout);
-    let mut count = 0usize;
-    for raw_line in listing.lines() {
-        let entry = raw_line.trim_end_matches('\r');
-        if entry.is_empty() {
-            continue;
-        }
-        count += 1;
-        if count > MAX_ZIP_ENTRIES {
-            return Err(format!("压缩包条目数量超过安全上限 ({MAX_ZIP_ENTRIES})"));
-        }
-        if !is_safe_zip_rel_path(entry, Some(Path::new(entry))) {
+
+    let mut total_extracted = 0u64;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| format!("解析压缩包条目失败: {e}"))?;
+        let raw_name = entry.name().to_string();
+        if !is_safe_zip_rel_path(&raw_name, entry.enclosed_name().as_deref()) {
             return Err("压缩包包含非法路径 (已拦截 Zip Slip)".into());
         }
-    }
-
-    let mut cmd = Command::new("tar.exe");
-    cmd.args(["-xf"]).arg(zip_path).arg("-C").arg(dest_dir);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    if let Ok(out) = run_command_with_timeout(&mut cmd, Duration::from_secs(60), 512 * 1024, 512 * 1024) {
-        if out.success {
-            return Ok(());
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err("压缩包包含非法路径 (已拦截 Zip Slip)".into());
+        };
+        let mode = entry.unix_mode().unwrap_or(0);
+        if (mode & 0o170000) == 0o120000 {
+            return Err("压缩包包含符号链接 (已拦截)".into());
+        }
+        if entry.is_dir() {
+            let out_dir = dest_dir.join(rel_path);
+            fs::create_dir_all(&out_dir).map_err(|e| format!("创建子目录失败: {e}"))?;
+            continue;
+        }
+        if entry.size() > MAX_SINGLE_FILE_BYTES {
+            return Err("压缩包内单个文件超出安全大小上限".into());
+        }
+        let out_path = dest_dir.join(rel_path);
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
+        }
+        let mut outfile =
+            File::create(&out_path).map_err(|e| format!("创建解压目标文件失败: {e}"))?;
+        let mut limited = entry.take(MAX_SINGLE_FILE_BYTES + 1);
+        let copied = io::copy(&mut limited, &mut outfile)
+            .map_err(|e| format!("写入解压文件失败: {e}"))?;
+        if copied > MAX_SINGLE_FILE_BYTES {
+            let _ = fs::remove_file(&out_path);
+            return Err("压缩包内单个文件超出安全大小上限".into());
+        }
+        total_extracted = total_extracted.saturating_add(copied);
+        if total_extracted > MAX_TOTAL_EXTRACTED_BYTES {
+            let _ = fs::remove_file(&out_path);
+            return Err("压缩包总解压体积超出安全上限".into());
         }
     }
-    Err(err_msg)
+    Ok(())
 }
 
 pub fn download_and_install_plugin<F>(
@@ -329,9 +250,16 @@ where
         return Err("插件下载地址无效".into());
     }
     let safe_id = sanitize_filename_token(&plugin.id, "plugin");
-    let temp_zip = temp_dir().join(format!("scrshot_plugin_{safe_id}_{}.zip", std::process::id()));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temp_zip = temp_dir().join(format!(
+        "scrshot_plugin_{safe_id}_{}_{stamp}.zip",
+        std::process::id()
+    ));
     let _ = fs::remove_file(&temp_zip);
-    let _temp_guard = TempFileGuard(temp_zip.clone());
+    let _temp_guard = TempFileGuard::from_path(temp_zip.clone());
     on_progress(PluginStatus::Downloading, 0, 0, plugin.size_bytes, 0.0, "正在建立高速连接...");
 
     let agent = build_ureq_agent(cfg, 60);
@@ -405,7 +333,7 @@ where
     drop(file);
 
     on_progress(PluginStatus::Extracting, 100, downloaded, total, speed_mbs, "下载完成，正在自动解压部署中...");
-    let dest_dir = exe_dir().join(&plugin.install_subdir);
+    let dest_dir = plugins_root_dir().join(&plugin.install_subdir);
     extract_zip_archive(&temp_zip, &dest_dir)?;
 
     let mut check = plugin.clone();
@@ -416,6 +344,20 @@ where
     Ok(())
 }
 
+pub(crate) fn classify_plugin_zip_name(file_name: &str) -> Option<&'static str> {
+    let fname = file_name.to_ascii_lowercase();
+    // Check latex BEFORE ocr
+    if fname.contains("latex") {
+        Some("latex-ocr-engine")
+    } else if fname.contains("trans") {
+        Some("translation-en-zh")
+    } else if fname.contains("ocr") || fname.contains("rapidocr") {
+        Some("rapidocr-engine")
+    } else {
+        None
+    }
+}
+
 pub fn install_from_local_zip(zip_path: &Path) -> Result<Option<String>, String> {
     if !zip_path.is_file() {
         return Err("选择的 ZIP 文件不存在".into());
@@ -423,25 +365,13 @@ pub fn install_from_local_zip(zip_path: &Path) -> Result<Option<String>, String>
     let fname = zip_path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    // Note: check latex BEFORE ocr
-    let target_id = if fname.contains("latex") {
-        Some("latex-ocr-engine")
-    } else if fname.contains("trans") {
-        Some("translation-en-zh")
-    } else if fname.contains("gif") || fname.contains("record") {
-        Some("gif-recorder")
-    } else if fname.contains("ocr") || fname.contains("rapidocr") {
-        Some("rapidocr-engine")
-    } else {
-        None
-    };
+        .unwrap_or("");
+    let target_id = classify_plugin_zip_name(fname);
 
     let catalog = default_catalog();
     if let Some(id) = target_id {
         if let Some(mut info) = catalog.into_iter().find(|p| p.id == id) {
-            let dest = exe_dir().join(&info.install_subdir);
+            let dest = plugins_root_dir().join(&info.install_subdir);
             extract_zip_archive(zip_path, &dest)?;
             refresh_single_status(&mut info);
             if info.status != PluginStatus::Installed {
@@ -455,36 +385,62 @@ pub fn install_from_local_zip(zip_path: &Path) -> Result<Option<String>, String>
     Ok(None)
 }
 
-pub fn uninstall_plugin(id: &str) -> Result<(), String> {
-    let app = exe_dir();
-    match id {
-        "translation-en-zh" => {
-            let dir = app.join("plugins/translation");
-            let _ = fs::remove_dir_all(dir.join("models"));
-            for f in ["translator-engine.exe", "offline-translator.exe", "ctranslate2-runner.exe", "config.json"] {
-                let _ = fs::remove_file(dir.join(f));
-            }
-        }
-        "rapidocr-engine" => {
-            for base in [app.join("plugins/ocr"), app.join("rapidocr")] {
-                for f in ["RapidOCR-json.exe", "rapidocr.exe"] {
-                    let _ = fs::remove_file(base.join(f));
-                }
-            }
-        }
-        _ => {
-            let catalog = default_catalog();
-            if let Some(info) = catalog.into_iter().find(|p| p.id == id) {
-                let p = app.join(&info.install_subdir).join(&info.check_relative_file);
-                if p.is_dir() {
-                    let _ = fs::remove_dir_all(p);
-                } else {
-                    let _ = fs::remove_file(p);
-                }
+fn uninstall_plugin_in_root(id: &str, plugins_root: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for sub in plugin_legacy_dirs(id) {
+        let dir = plugins_root.join(sub);
+        if dir.exists() {
+            if let Err(e) = fs::remove_dir_all(&dir) {
+                errors.push(format!("删除 {} 失败: {e}", dir.display()));
             }
         }
     }
-    Ok(())
+    let targets = plugin_exe_targets(id);
+    if !targets.is_empty() {
+        // Guard against nested copies installed under an arbitrary subdir inside plugins_root
+        for _ in 0..8 {
+            let Some(found) = find_file_recursive(plugins_root, targets) else {
+                break;
+            };
+            let parent = found.parent().unwrap_or(plugins_root);
+            if parent != plugins_root && parent.starts_with(plugins_root) {
+                if let Err(e) = fs::remove_dir_all(parent) {
+                    errors.push(format!("删除 {} 失败: {e}", parent.display()));
+                    break;
+                }
+            } else if let Err(e) = fs::remove_file(&found) {
+                errors.push(format!("删除 {} 失败: {e}", found.display()));
+                break;
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("；"))
+    }
+}
+
+pub fn uninstall_plugin(id: &str) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for root in plugin_search_roots() {
+        if let Err(e) = uninstall_plugin_in_root(id, &root) {
+            errors.push(e);
+        }
+    }
+    if id == "rapidocr-engine" {
+        let legacy_app_rapid = exe_dir().join("rapidocr");
+        if legacy_app_rapid.exists() {
+            if let Err(e) = fs::remove_dir_all(&legacy_app_rapid) {
+                errors.push(format!("删除 {} 失败: {e}", legacy_app_rapid.display()));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("；"))
+    }
 }
 
 #[cfg(test)]
@@ -502,6 +458,7 @@ mod tests {
         assert!(is_safe_zip_rel_path("sub/ok.exe", Some(Path::new("sub/ok.exe"))));
 
         let tmp = temp_dir().join(format!("scrshot_zipslip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
         let _ = fs::create_dir_all(&tmp);
         let zip_path = tmp.join("evil.zip");
         let dest = tmp.join("dest");
@@ -515,6 +472,24 @@ mod tests {
             assert!(extract_zip_archive(&zip_path, &dest).is_err());
             assert!(!tmp.join("escape.txt").exists());
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_classify_and_uninstall_nested_plugin() {
+        assert_eq!(classify_plugin_zip_name("scrshot-plugin-latex-ocr.zip"), Some("latex-ocr-engine"));
+        assert_eq!(classify_plugin_zip_name("scrshot-plugin-rapidocr-engine.zip"), Some("rapidocr-engine"));
+        assert_eq!(classify_plugin_zip_name("scrshot-plugin-translation-en-zh.zip"), Some("translation-en-zh"));
+        assert_eq!(classify_plugin_zip_name("scrshot-plugin-gif-recorder.zip"), None);
+
+        let tmp = temp_dir().join(format!("scrshot_uninstall_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let nested = tmp.join("latex_ocr/inner/models");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(tmp.join("latex_ocr/inner/rapid_latex_ocr.exe"), b"exe").unwrap();
+        fs::write(nested.join("model.bin"), b"weights").unwrap();
+        assert!(uninstall_plugin_in_root("latex-ocr-engine", &tmp).is_ok());
+        assert!(!tmp.join("latex_ocr").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

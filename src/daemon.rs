@@ -3,9 +3,10 @@ use crate::core::config::{AppConfig, APP_VERSION};
 use crate::core::hotkey::parse_hotkey;
 use crate::core::image_exporter::save_bgra_image;
 use crate::core::ipc::{
-    focus_window_by_title, ipc_window_class, make_temp_handoff_path, spawn_ui_child,
-    WM_IPC_CHECK_UPDATE, WM_IPC_CLEAR_UPDATE_BADGE, WM_IPC_CONFIG_CHANGED, WM_IPC_OPEN_PLUGINS,
-    WM_IPC_OPEN_UPDATE, WM_IPC_PLUGINS_CHANGED, WM_IPC_QUIT_FOR_UPDATE,
+    focus_window_by_title, ipc_window_class, make_temp_handoff_path, notify_window_class,
+    settings_ipc_window_class, spawn_ui_child, WM_IPC_CLEAR_UPDATE_BADGE, WM_IPC_CONFIG_CHANGED,
+    WM_IPC_OPEN_PLUGINS, WM_IPC_PLUGINS_CHANGED, WM_IPC_QUIT_FOR_UPDATE,
+    WM_IPC_SWITCH_SETTINGS_PLUGINS,
 };
 use crate::core::logger::init_file_logger;
 use crate::core::screen_capturer::{
@@ -19,8 +20,8 @@ use crate::native_ui::pin_window::{create_pin, PinCallback};
 use crate::native_ui::save_toast::show_save_toast;
 use crate::native_ui::snipping_overlay::{is_overlay_active, start_snipping, OverlayCallbacks};
 use crate::native_ui::tray::{
-    TrayIcon, CMD_ABOUT, CMD_FULLSCREEN, CMD_PIN, CMD_PLUGINS, CMD_QUIT, CMD_SETTINGS, CMD_SNIP,
-    CMD_UPDATE, WM_TRAY_CALLBACK,
+    show_tray_context_menu, TrayIcon, CMD_ABOUT, CMD_FULLSCREEN, CMD_PIN, CMD_PLUGINS, CMD_QUIT,
+    CMD_SETTINGS, CMD_SNIP, CMD_UPDATE, WM_TRAY_CALLBACK,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -171,7 +172,6 @@ fn open_singleton_ui(st: &mut DaemonState, mode: &'static str, extra: &[(&str, S
         if matches!(child.try_wait(), Ok(None)) {
             let title_hint = match mode {
                 "settings" => "设置 - Scrshot",
-                "plugins" => "插件中心 - Scrshot",
                 "update" => "检查更新 - Scrshot",
                 "about" => "关于 Scrshot",
                 _ => "Scrshot",
@@ -193,6 +193,12 @@ fn open_settings_window(st: &mut DaemonState, initial_tab: Option<i32>) {
     reap_exited_singletons(st);
     if let Some(child) = st.singletons.get_mut("settings") {
         if matches!(child.try_wait(), Ok(None)) {
+            if initial_tab == Some(2) {
+                notify_window_class(
+                    &settings_ipc_window_class(&st.instance_name),
+                    WM_IPC_SWITCH_SETTINGS_PLUGINS,
+                );
+            }
             let _ = focus_window_by_title("设置 - Scrshot");
             return;
         }
@@ -423,12 +429,11 @@ unsafe extern "system" fn daemon_wnd_proc(
             let ev = (lparam.0 & 0xFFFF) as u32;
             match ev {
                 WM_RBUTTONUP => {
-                    let selected = DAEMON.with(|c| {
-                        c.try_borrow()
-                            .ok()
-                            .and_then(|g| g.as_ref().and_then(|s| s.tray.show_context_menu(&s.cfg)))
+                    // Clone cfg and drop DAEMON borrow BEFORE TrackPopupMenu runs a nested loop.
+                    let cfg_opt = DAEMON.with(|c| {
+                        c.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.cfg.clone()))
                     });
-                    // Replay any IPC/update messages deferred while TrackPopupMenu ran nested loop.
+                    let selected = cfg_opt.and_then(|cfg| show_tray_context_menu(hwnd, &cfg));
                     if DEFERRED_CONFIG_RELOAD.swap(false, Ordering::AcqRel) {
                         let _ = PostMessageW(Some(hwnd), WM_IPC_CONFIG_CHANGED, WPARAM(0), LPARAM(0));
                     }
@@ -571,23 +576,8 @@ unsafe extern "system" fn daemon_wnd_proc(
             });
             LRESULT(0)
         }
-        WM_IPC_CHECK_UPDATE => {
-            let info = DAEMON.with(|c| {
-                c.try_borrow()
-                    .ok()
-                    .and_then(|g| g.as_ref().map(|s| (s.hwnd, s.cfg.clone())))
-            });
-            if let Some((hw, cfg)) = info {
-                spawn_update_check(hw, cfg, false);
-            }
-            LRESULT(0)
-        }
         WM_IPC_OPEN_PLUGINS => {
             handle_command(CMD_PLUGINS);
-            LRESULT(0)
-        }
-        WM_IPC_OPEN_UPDATE => {
-            handle_command(CMD_UPDATE);
             LRESULT(0)
         }
         WM_IPC_CLEAR_UPDATE_BADGE => {
@@ -804,7 +794,7 @@ pub fn run_daemon(instance_name: String, has_silent_arg: bool) -> i32 {
 
     let mut msg = MSG::default();
     unsafe {
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

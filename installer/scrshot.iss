@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "2.0.2"
+  #define MyAppVersion "2.1.0"
 #endif
 
 #ifndef SourceDir
@@ -57,7 +57,7 @@ Name: "{app}\plugins"; Permissions: users-modify
 
 [Files]
 Source: "{#SourceDir}\scrshot.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "scrshot.exe,config\*,logs\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "scrshot.exe,config\*,logs\*"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\Scrshot"; Filename: "{app}\scrshot.exe"
@@ -83,6 +83,7 @@ var
   ConfigDir: string;
   LogsDir: string;
   PluginsDir: string;
+  AppDataDir: string;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
@@ -93,8 +94,9 @@ begin
       ConfigDir := ExpandConstant('{app}\config');
       LogsDir := ExpandConstant('{app}\logs');
       PluginsDir := ExpandConstant('{app}\plugins');
+      AppDataDir := ExpandConstant('{userappdata}\Scrshot');
 
-      if DirExists(ConfigDir) or DirExists(LogsDir) or DirExists(PluginsDir) then
+      if DirExists(ConfigDir) or DirExists(LogsDir) or DirExists(PluginsDir) or DirExists(AppDataDir) then
       begin
         if MsgBox('是否同时清理 Scrshot 的配置文件、运行日志以及已下载的离线插件？' + #13#10 +
                   '（选择“否”将保留这些数据，便于日后重新安装时继续使用。）',
@@ -106,6 +108,8 @@ begin
             DelTree(LogsDir, True, True, True);
           if DirExists(PluginsDir) then
             DelTree(PluginsDir, True, True, True);
+          if DirExists(AppDataDir) then
+            DelTree(AppDataDir, True, True, True);
           RemoveDir(ExpandConstant('{app}'));
         end;
       end;

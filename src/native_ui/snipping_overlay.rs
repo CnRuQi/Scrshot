@@ -1,12 +1,13 @@
 use crate::core::char_edit::{analyze_char_font, find_char_unit_at, inpaint_char, segment_all_lines, SingleCharUnit};
 use crate::core::clipboard::{set_clipboard_bgra, set_clipboard_text};
 use crate::core::config::AppConfig;
-use crate::core::hotkey::{matches_hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+use crate::core::hotkey::{current_mods, matches_hotkey, MOD_CONTROL, MOD_SHIFT};
 use crate::core::image_exporter::save_bgra_image;
 use crate::core::ocr::recognize_auto;
 use crate::core::save_path::{image_filter_pairs, save_with_policy};
 use crate::core::screen_capturer::{
-    capture_virtual_screen, cursor_pos_physical, monitor_at_rect, trim_working_set, ScreenSnapshot,
+    capture_virtual_screen, cursor_pos_physical, enumerate_monitors, trim_working_set, MonitorInfo,
+    ScreenSnapshot,
 };
 use crate::core::smart_snapper::{RectI, SmartSnapper};
 use crate::core::theme::{is_dark_mode, palette_for, MiuixPalette};
@@ -54,8 +55,6 @@ enum HandleType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverlayCursor {
     Arrow,
-    #[allow(dead_code)]
-    Hand,
     Cross,
     IBeam,
     Wait,
@@ -122,6 +121,7 @@ struct OverlayState {
     text_fmts: TextFormatCache,
 
     snapshot: ScreenSnapshot,
+    monitors: Vec<MonitorInfo>,
     snapper: SmartSnapper,
     smart_enabled: bool,
     smart_candidates: Vec<RectI>,
@@ -132,6 +132,7 @@ struct OverlayState {
 
     state: SnippingState,
     selection: RectI,
+    resize_anchor: RectI,
     drag_start: (i32, i32),
     cursor_pos: (i32, i32),
     active_handle: HandleType,
@@ -195,6 +196,92 @@ pub fn is_overlay_active() -> bool {
 }
 
 #[cfg(windows)]
+fn monitor_bounds_and_scale(
+    monitors: &[MonitorInfo],
+    snap_rect: RectI,
+    full: RectI,
+    rel_rect: RectI,
+) -> (RectI, f32) {
+    let gx = snap_rect.x + rel_rect.x;
+    let gy = snap_rect.y + rel_rect.y;
+    let target = RectI::new(gx, gy, rel_rect.w.max(1), rel_rect.h.max(1));
+    let mut best: Option<(&MonitorInfo, i64)> = None;
+    for m in monitors {
+        let inter = m.physical_rect.intersected(target);
+        if !inter.is_empty() {
+            let area = inter.w as i64 * inter.h as i64;
+            if best.is_none_or(|(_, ba)| area > ba) {
+                best = Some((m, area));
+            }
+        }
+    }
+    if let Some((m, _)) = best.or_else(|| monitors.first().map(|m| (m, 0))) {
+        let rel = RectI::new(
+            m.physical_rect.x - snap_rect.x,
+            m.physical_rect.y - snap_rect.y,
+            m.physical_rect.w,
+            m.physical_rect.h,
+        )
+        .intersected(full);
+        let bounds = if rel.is_empty() { full } else { rel };
+        (bounds, m.scale() as f32)
+    } else {
+        (full, 1.0)
+    }
+}
+
+#[cfg(windows)]
+fn active_monitor_bounds_and_scale(st: &OverlayState, use_selection: bool) -> (RectI, f32) {
+    let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+    let norm = st.selection.normalized();
+    let probe = if use_selection && !norm.is_empty() && norm != full {
+        norm
+    } else {
+        RectI::new(st.cursor_pos.0, st.cursor_pos.1, 1, 1)
+    };
+    monitor_bounds_and_scale(&st.monitors, st.snapshot.physical_rect, full, probe)
+}
+
+#[cfg(windows)]
+fn take_char_editor_handles(
+    st: &mut OverlayState,
+) -> (Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>) {
+    st.editing_char = None;
+    st.char_bar_btns.clear();
+    st.char_bar_rect = RectI::default();
+    st.char_bar_hover_id = None;
+    (st.char_edit_hwnd.take(), st.char_edit_font.take())
+}
+
+#[cfg(windows)]
+fn reset_char_state(
+    st: &mut OverlayState,
+) -> (Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>) {
+    OCR_GEN.fetch_add(1, Ordering::SeqCst);
+    st.ocr_running = false;
+    st.char_units.clear();
+    st.hovered_char = None;
+    take_char_editor_handles(st)
+}
+
+#[cfg(windows)]
+fn destroy_editor_handles(
+    eh_opt: Option<windows::Win32::Foundation::HWND>,
+    hf_opt: Option<windows::Win32::Graphics::Gdi::HFONT>,
+) {
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+    unsafe {
+        if let Some(eh) = eh_opt {
+            let _ = DestroyWindow(eh);
+        }
+        if let Some(hf) = hf_opt {
+            let _ = DeleteObject(hf.into());
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Direct2D::{D2D1CreateFactory, D2D1_FACTORY_TYPE_SINGLE_THREADED, ID2D1Factory};
@@ -220,14 +307,20 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
     let cfg = AppConfig::load();
     let is_dark = is_dark_mode(cfg.theme_mode);
     let (cx_phys, cy_phys) = cursor_pos_physical();
-    let mon = monitor_at_rect(RectI::new(cx_phys, cy_phys, 1, 1));
-    let scale = mon.as_ref().map_or(1.0, |m| m.scale()) as f32;
+    let monitors = enumerate_monitors();
+    let full = RectI::new(0, 0, snapshot.width as i32, snapshot.height as i32);
+    let rel_cursor = (cx_phys - snapshot.physical_rect.x, cy_phys - snapshot.physical_rect.y);
+    let (_, scale) = monitor_bounds_and_scale(
+        &monitors,
+        snapshot.physical_rect,
+        full,
+        RectI::new(rel_cursor.0, rel_cursor.1, 1, 1),
+    );
 
     let mut snapper = SmartSnapper::default();
     if cfg.enable_smart_snapping {
         snapper.process_bgra(&snapshot.bgra, snapshot.width, snapshot.height, 1.0);
     }
-    let rel_cursor = (cx_phys - snapshot.physical_rect.x, cy_phys - snapshot.physical_rect.y);
     let candidates = if cfg.enable_smart_snapping {
         snapper.find_candidates_at(rel_cursor.0, rel_cursor.1)
     } else {
@@ -288,6 +381,7 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
         icon_cache: HashMap::new(),
         text_fmts: TextFormatCache::default(),
         snapshot,
+        monitors,
         snapper,
         smart_enabled: cfg.enable_smart_snapping,
         smart_candidates: candidates,
@@ -297,6 +391,7 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
         scale,
         state: SnippingState::Idle,
         selection: RectI::default(),
+        resize_anchor: RectI::default(),
         drag_start: (0, 0),
         cursor_pos: rel_cursor,
         active_handle: HandleType::None,
@@ -629,30 +724,14 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
     let row2_h = if row2_on { (32.0 * sc).round() as i32 } else { 0 };
     let row_gap = if row2_on { (6.0 * sc).round() as i32 } else { 0 };
 
-    // Determine boundary monitor (on multi-screen select-all, dock inside cursor's screen)
-    let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+    // Determine boundary monitor from cached monitor list (no EnumDisplayMonitors per move)
     let norm = st.selection.normalized();
-    let boundary = if norm == full {
-        let gp = RectI::new(st.snapshot.physical_rect.x + st.cursor_pos.0, st.snapshot.physical_rect.y + st.cursor_pos.1, 1, 1);
-        if let Some(m) = monitor_at_rect(gp) {
-            RectI::new(
-                m.physical_rect.x - st.snapshot.physical_rect.x,
-                m.physical_rect.y - st.snapshot.physical_rect.y,
-                m.physical_rect.w,
-                m.physical_rect.h,
-            )
-            .intersected(full)
-        } else {
-            full
-        }
-    } else {
-        full
-    };
+    let (boundary, _) = active_monitor_bounds_and_scale(st, true);
 
     let total_h = row1_h + row_gap + row2_h;
     let mut x = (norm.right() - row1_w).max(boundary.x + 8);
     if x + row1_w > boundary.right() - 8 {
-        x = boundary.right() - row1_w - 8;
+        x = (boundary.right() - row1_w - 8).max(boundary.x + 8);
     }
     let margin = (10.0 * sc).round() as i32;
     let mut y = norm.bottom() + margin;
@@ -684,8 +763,8 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
 
     if row2_on {
         let ry = y + row1_h + row_gap;
-        let row2_w = (360.0 * sc).round() as i32;
-        let rx = (x + row1_w - row2_w).max(boundary.x + 8);
+        let row2_w = ((360.0 * sc).round() as i32).min((boundary.w - 16).max(200));
+        let rx = (x + row1_w - row2_w).clamp(boundary.x + 8, (boundary.right() - row2_w - 8).max(boundary.x + 8));
         st.tb_row2_rect = RectI::new(rx, ry, row2_w, row2_h);
 
         let dot_sz = (20.0 * sc).round() as i32;
@@ -719,23 +798,13 @@ fn paint_overlay() {
     use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 
     OVERLAY.with(|cell| {
-        let mut opt = cell.borrow_mut();
+        let Ok(mut opt) = cell.try_borrow_mut() else { return };
         let Some(st) = opt.as_mut() else { return };
         if !ensure_rt(st) {
             return;
         }
-        let norm_pre = st.selection.normalized();
-        if !norm_pre.is_empty() {
-            let gp = RectI::new(
-                st.snapshot.physical_rect.x + norm_pre.x,
-                st.snapshot.physical_rect.y + norm_pre.y,
-                norm_pre.w,
-                norm_pre.h,
-            );
-            if let Some(m) = monitor_at_rect(gp) {
-                st.scale = m.scale() as f32;
-            }
-        }
+        let (mon_bounds, mon_scale) = active_monitor_bounds_and_scale(st, st.state == SnippingState::Selected);
+        st.scale = mon_scale;
         ensure_text_formats(st);
         compute_toolbar_layout(st);
         let pal = palette_for(st.is_dark);
@@ -918,7 +987,7 @@ fn paint_overlay() {
 
             // 7. Magnifier (Idle or Selecting)
             if st.state == SnippingState::Idle || st.state == SnippingState::Selecting {
-                draw_magnifier(rt, &pal, st.text_fmts.magnifier.as_ref(), &st.snapshot, bg_bmp, st.cursor_pos, sc);
+                draw_magnifier(rt, &pal, st.text_fmts.magnifier.as_ref(), &st.snapshot, bg_bmp, (mon_bounds, st.cursor_pos, sc));
             }
 
             // 8. Floating Miuix Toolbar (Selected)
@@ -983,10 +1052,13 @@ fn paint_overlay() {
                         let tip = hb.tooltip;
                         let tw_px = (tip.chars().count() as f32 * 12.5 * sc + 18.0 * sc).max(52.0 * sc);
                         let th_px = 24.0 * sc;
-                        let tx = (hb.rect.center().0 as f32 - tw_px * 0.5).clamp(4.0, (fw - tw_px - 4.0).max(4.0));
+                        let min_x = mon_bounds.x as f32 + 4.0;
+                        let max_x = (mon_bounds.right() as f32 - tw_px - 4.0).max(min_x);
+                        let tx = (hb.rect.center().0 as f32 - tw_px * 0.5).clamp(min_x, max_x);
                         let mut ty = r1.y as f32 - th_px - 6.0 * sc;
-                        if ty < 4.0 {
-                            ty = (st.tb_rect.bottom() as f32 + 6.0 * sc).min((fh - th_px - 4.0).max(4.0));
+                        if ty < mon_bounds.y as f32 + 4.0 {
+                            let max_y = (mon_bounds.bottom() as f32 - th_px - 4.0).max(mon_bounds.y as f32 + 4.0);
+                            ty = (st.tb_rect.bottom() as f32 + 6.0 * sc).min(max_y);
                         }
                         let tr = D2D_RECT_F { left: tx, top: ty, right: tx + tw_px, bottom: ty + th_px };
                         if let (Ok(bg), Ok(bd), Ok(fg)) = (
@@ -1120,9 +1192,9 @@ unsafe fn draw_magnifier(
     fmt: Option<&windows::Win32::Graphics::DirectWrite::IDWriteTextFormat>,
     snap: &ScreenSnapshot,
     bg_bmp: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap,
-    cursor: (i32, i32),
-    sc: f32,
+    view: (RectI, (i32, i32), f32),
 ) {
+    let (mon_bounds, cursor, sc) = view;
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
@@ -1143,16 +1215,18 @@ unsafe fn draw_magnifier(
     let box_w = prev + pad * 2.0;
     let box_h = prev + (60.0 * sc).round();
 
+    let min_tx = mon_bounds.x as f32 + 2.0;
+    let min_ty = mon_bounds.y as f32 + 2.0;
     let mut tx = cursor.0 as f32 + 20.0 * sc;
     let mut ty = cursor.1 as f32 + 20.0 * sc;
-    if tx + box_w > snap.width as f32 {
+    if tx + box_w > mon_bounds.right() as f32 {
         tx = cursor.0 as f32 - box_w - 20.0 * sc;
     }
-    if ty + box_h > snap.height as f32 {
+    if ty + box_h > mon_bounds.bottom() as f32 {
         ty = cursor.1 as f32 - box_h - 20.0 * sc;
     }
-    tx = tx.max(2.0);
-    ty = ty.max(2.0);
+    tx = tx.clamp(min_tx, (mon_bounds.right() as f32 - box_w - 2.0).max(min_tx));
+    ty = ty.clamp(min_ty, (mon_bounds.bottom() as f32 - box_h - 2.0).max(min_ty));
 
     let bg_r = D2D_RECT_F { left: tx, top: ty, right: tx + box_w, bottom: ty + box_h };
     if let (Ok(bg), Ok(bd), Ok(sh)) = (
@@ -1169,14 +1243,31 @@ unsafe fn draw_magnifier(
     let gy = ty + pad;
     let max_x = (snap.width as i32 - 1).max(0);
     let max_y = (snap.height as i32 - 1).max(0);
-    let src_r = D2D_RECT_F {
-        left: (cursor.0 - RADIUS).clamp(0, max_x) as f32,
-        top: (cursor.1 - RADIUS).clamp(0, max_y) as f32,
-        right: (cursor.0 + RADIUS + 1).clamp(1, snap.width as i32) as f32,
-        bottom: (cursor.1 + RADIUS + 1).clamp(1, snap.height as i32) as f32,
-    };
-    let dst_r = D2D_RECT_F { left: gx, top: gy, right: gx + prev, bottom: gy + prev };
-    rt.DrawBitmap(bg_bmp, Some(&dst_r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&src_r));
+    let grid_r = D2D_RECT_F { left: gx, top: gy, right: gx + prev, bottom: gy + prev };
+    if let Ok(edge_bg) = rt.CreateSolidColorBrush(&d2d_color(if pal.is_dark { 0x101012 } else { 0xE8E8EC }, 1.0), None) {
+        rt.FillRectangle(&grid_r, &edge_bg);
+    }
+    let ideal_left = cursor.0 - RADIUS;
+    let ideal_top = cursor.1 - RADIUS;
+    let src_left = ideal_left.clamp(0, snap.width as i32);
+    let src_top = ideal_top.clamp(0, snap.height as i32);
+    let src_right = (cursor.0 + RADIUS + 1).clamp(0, snap.width as i32);
+    let src_bottom = (cursor.1 + RADIUS + 1).clamp(0, snap.height as i32);
+    if src_right > src_left && src_bottom > src_top {
+        let src_r = D2D_RECT_F {
+            left: src_left as f32,
+            top: src_top as f32,
+            right: src_right as f32,
+            bottom: src_bottom as f32,
+        };
+        let dst_r = D2D_RECT_F {
+            left: gx + (src_left - ideal_left) as f32 * cell,
+            top: gy + (src_top - ideal_top) as f32 * cell,
+            right: gx + (src_right - ideal_left) as f32 * cell,
+            bottom: gy + (src_bottom - ideal_top) as f32 * cell,
+        };
+        rt.DrawBitmap(bg_bmp, Some(&dst_r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&src_r));
+    }
 
     if let Ok(grid_b) = rt.CreateSolidColorBrush(&d2d_color(if pal.is_dark { 0xFFFFFF } else { 0x000000 }, 0.14), None) {
         for i in 0..=GRID {
@@ -1186,7 +1277,7 @@ unsafe fn draw_magnifier(
         }
     }
     if let Ok(frame_b) = rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None) {
-        rt.DrawRectangle(&dst_r, &frame_b, 1.0, None);
+        rt.DrawRectangle(&grid_r, &frame_b, 1.0, None);
     }
 
     let rgb = snap.pixel_rgb(cursor.0.clamp(0, max_x), cursor.1.clamp(0, max_y));
@@ -1327,9 +1418,10 @@ fn trigger_action(action: TbAction) {
         TbAction::Save => {
             commit_text_editor();
             commit_char_editor();
+            let owner = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.hwnd.0 as isize));
             if let Some((snap, _)) = render_selected_area() {
                 let default_name = format!("Scrshot_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
-                let res = save_with_policy(&default_name, "保存截图", image_filter_pairs(), "png", |p| {
+                let res = save_with_policy(&default_name, "保存截图", image_filter_pairs(), "png", owner, |p| {
                     save_bgra_image(&snap.bgra, snap.width as u32, snap.height as u32, p)
                 });
                 if res.saved {
@@ -1337,6 +1429,8 @@ fn trigger_action(action: TbAction) {
                     if res.auto_saved {
                         show_save_toast("已自动保存截图", &res.file_path);
                     }
+                } else if !res.error.is_empty() {
+                    show_save_toast("保存失败", &res.error);
                 }
             }
         }
@@ -1421,7 +1515,7 @@ fn start_char_detection() {
 }
 
 #[cfg(windows)]
-fn pick_custom_color(current: u32) -> Option<u32> {
+fn pick_custom_color(owner: Option<windows::Win32::Foundation::HWND>, current: u32) -> Option<u32> {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
     let r = (current >> 16) & 0xFF;
@@ -1430,6 +1524,7 @@ fn pick_custom_color(current: u32) -> Option<u32> {
     let mut custom = [COLORREF(0xFFFFFF); 16];
     let mut cc = CHOOSECOLORW {
         lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
+        hwndOwner: owner.unwrap_or_default(),
         rgbResult: COLORREF(r | (g << 8) | (b << 16)),
         lpCustColors: custom.as_mut_ptr(),
         Flags: CC_FULLOPEN | CC_RGBINIT,
@@ -1461,59 +1556,69 @@ fn open_text_editor(px: i32, py: i32) {
     };
 
     commit_text_editor();
-    let created = OVERLAY.with(|c| {
-        let mut opt = c.borrow_mut();
-        let st = opt.as_mut()?;
-        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
-        let cls: Vec<u16> = "EDIT\0".encode_utf16().collect();
-        let max_w = (st.snapshot.width as i32).max(16);
-        let max_h = (st.snapshot.height as i32).max(16);
-        let w = (240.0 * st.scale).round().max(32.0) as i32;
-        let h = (64.0 * st.scale).round().max(24.0) as i32;
-        let cx = px.clamp(0, (max_w - w).max(0));
-        let cy = py.clamp(0, (max_h - h).max(0));
-        let ew = w.min(max_w);
-        let eh_px = h.min(max_h);
-        let Ok(eh) = (unsafe {
-            CreateWindowExW(
-                Default::default(),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32),
-                cx,
-                cy,
-                ew,
-                eh_px,
-                Some(st.hwnd),
-                None,
-                Some(hinst.into()),
-                None,
-            )
-        }) else {
-            return None;
-        };
-        let fam: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
-        let font_h = -(st.annot_font_size * 96.0 / 72.0).round() as i32;
-        let old_f = st.text_edit_font.take();
-        let hfont = unsafe {
-            let hf = CreateFontW(font_h, 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-            let _ = SendMessageW(eh, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
-            let orig = SetWindowLongPtrW(eh, GWLP_WNDPROC, text_edit_subclass_proc as *const () as isize);
-            let _ = SetWindowLongPtrW(eh, GWLP_USERDATA, orig);
-            hf
-        };
-        st.text_edit_font = Some(hfont);
+    let params = OVERLAY.with(|c| {
+        let opt = c.try_borrow().ok()?;
+        let st = opt.as_ref()?;
+        Some((st.hwnd, st.snapshot.width as i32, st.snapshot.height as i32, st.scale, st.annot_font_size))
+    });
+    let Some((parent_hwnd, snap_w, snap_h, scale, annot_font_size)) = params else { return };
+
+    let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+    let cls: Vec<u16> = "EDIT\0".encode_utf16().collect();
+    let max_w = snap_w.max(16);
+    let max_h = snap_h.max(16);
+    let w = (240.0 * scale).round().max(32.0) as i32;
+    let h = (64.0 * scale).round().max(24.0) as i32;
+    let cx = px.clamp(0, (max_w - w).max(0));
+    let cy = py.clamp(0, (max_h - h).max(0));
+    let ew = w.min(max_w);
+    let eh_px = h.min(max_h);
+    let Ok(eh) = (unsafe {
+        CreateWindowExW(
+            Default::default(),
+            PCWSTR(cls.as_ptr()),
+            PCWSTR::null(),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32),
+            cx,
+            cy,
+            ew,
+            eh_px,
+            Some(parent_hwnd),
+            None,
+            Some(hinst.into()),
+            None,
+        )
+    }) else {
+        return;
+    };
+    let fam: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
+    let font_h = -(annot_font_size * 96.0 / 72.0).round() as i32;
+    let hfont = unsafe {
+        let hf = CreateFontW(font_h, 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
+        let _ = SendMessageW(eh, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
+        let orig = SetWindowLongPtrW(eh, GWLP_WNDPROC, text_edit_subclass_proc as *const () as isize);
+        let _ = SetWindowLongPtrW(eh, GWLP_USERDATA, orig);
+        hf
+    };
+    let installed = OVERLAY.with(|c| {
+        let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
+        let Some(st) = opt.as_mut() else { return Err(()) };
+        if st.hwnd != parent_hwnd {
+            return Err(());
+        }
+        let old_f = st.text_edit_font.replace(hfont);
         st.text_edit_hwnd = Some(eh);
         st.text_edit_pos = (cx, cy);
-        Some((eh, old_f))
+        Ok(old_f)
     });
-    if let Some((eh, old_f)) = created {
-        unsafe {
+    match installed {
+        Ok(old_f) => unsafe {
             if let Some(f) = old_f {
                 let _ = DeleteObject(f.into());
             }
             let _ = SetFocus(Some(eh));
-        }
+        },
+        Err(()) => destroy_editor_handles(Some(eh), Some(hfont)),
     }
 }
 
@@ -1654,8 +1759,8 @@ fn open_char_editor(idx: usize) {
     };
 
     commit_char_editor();
-    let created = OVERLAY.with(|c| {
-        let mut opt = c.borrow_mut();
+    let params = OVERLAY.with(|c| {
+        let Ok(mut opt) = c.try_borrow_mut() else { return None };
         let st = opt.as_mut()?;
         let unit = st.char_units.get(idx).cloned()?;
         let attrs = analyze_char_font(&st.snapshot.bgra, st.snapshot.width, st.snapshot.height, unit.physical_box, &unit.character, 1.0);
@@ -1673,43 +1778,6 @@ fn open_char_editor(idx: usize) {
         let eh_px = (lb.h.max((28.0 * sc).round() as i32) + 4).min(max_h);
         let ex = (lb.x - 4).clamp(0, (max_w - ew).max(0));
         let ey = (lb.y - 2).clamp(0, (max_h - eh_px).max(0));
-        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
-        let cls: Vec<u16> = "EDIT\0".encode_utf16().collect();
-        let mut focus_hwnd = None;
-        let mut old_f = None;
-        if let Ok(hwnd_e) = unsafe {
-            CreateWindowExW(
-                Default::default(),
-                PCWSTR(cls.as_ptr()),
-                PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_AUTOHSCROLL | ES_CENTER) as u32),
-                ex,
-                ey,
-                ew,
-                eh_px,
-                Some(st.hwnd),
-                None,
-                Some(hinst.into()),
-                None,
-            )
-        } {
-            let txt: Vec<u16> = unit.character.encode_utf16().chain(std::iter::once(0)).collect();
-            let fam: Vec<u16> = st.char_font_family.encode_utf16().chain(std::iter::once(0)).collect();
-            let font_h = -(st.char_font_size * 96.0 / 72.0).round() as i32;
-            let weight = if st.char_bold { 700 } else { 400 };
-            old_f = st.char_edit_font.take();
-            unsafe {
-                let hfont = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-                let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hfont.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
-                st.char_edit_font = Some(hfont);
-                let _ = SetWindowTextW(hwnd_e, PCWSTR(txt.as_ptr()));
-                let _ = SendMessageW(hwnd_e, 0x00B1, Some(windows::Win32::Foundation::WPARAM(0)), Some(windows::Win32::Foundation::LPARAM(-1))); // EM_SETSEL all
-                let orig = SetWindowLongPtrW(hwnd_e, GWLP_WNDPROC, char_edit_subclass_proc as *const () as isize);
-                let _ = SetWindowLongPtrW(hwnd_e, GWLP_USERDATA, orig);
-            }
-            st.char_edit_hwnd = Some(hwnd_e);
-            focus_hwnd = Some(hwnd_e);
-        }
 
         // Build compact action bar below/above char
         let bw = (280.0 * sc).round() as i32;
@@ -1736,15 +1804,68 @@ fn open_char_editor(idx: usize) {
             st.char_bar_btns.push((id, lbl, RectI::new(x, y, w_px, btn_h)));
             x += w_px + (4.0 * sc).round() as i32;
         }
-        Some((focus_hwnd, old_f))
+        Some((
+            st.hwnd,
+            ex,
+            ey,
+            ew,
+            eh_px,
+            unit.character,
+            st.char_font_family.clone(),
+            st.char_font_size,
+            st.char_bold,
+        ))
     });
-    if let Some((focus_hwnd, old_f)) = created {
-        unsafe {
-            if let Some(f) = old_f {
-                let _ = DeleteObject(f.into());
-            }
-            if let Some(eh) = focus_hwnd {
-                let _ = SetFocus(Some(eh));
+    if let Some((parent_hwnd, ex, ey, ew, eh_px, ch_txt, family, font_size, bold)) = params {
+        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+        let cls: Vec<u16> = "EDIT\0".encode_utf16().collect();
+        if let Ok(hwnd_e) = unsafe {
+            CreateWindowExW(
+                Default::default(),
+                PCWSTR(cls.as_ptr()),
+                PCWSTR::null(),
+                WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_AUTOHSCROLL | ES_CENTER) as u32),
+                ex,
+                ey,
+                ew,
+                eh_px,
+                Some(parent_hwnd),
+                None,
+                Some(hinst.into()),
+                None,
+            )
+        } {
+            let txt: Vec<u16> = ch_txt.encode_utf16().chain(std::iter::once(0)).collect();
+            let fam: Vec<u16> = family.encode_utf16().chain(std::iter::once(0)).collect();
+            let font_h = -(font_size * 96.0 / 72.0).round() as i32;
+            let weight = if bold { 700 } else { 400 };
+            let hfont = unsafe {
+                let hf = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
+                let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
+                let _ = SetWindowTextW(hwnd_e, PCWSTR(txt.as_ptr()));
+                let _ = SendMessageW(hwnd_e, 0x00B1, Some(windows::Win32::Foundation::WPARAM(0)), Some(windows::Win32::Foundation::LPARAM(-1))); // EM_SETSEL all
+                let orig = SetWindowLongPtrW(hwnd_e, GWLP_WNDPROC, char_edit_subclass_proc as *const () as isize);
+                let _ = SetWindowLongPtrW(hwnd_e, GWLP_USERDATA, orig);
+                hf
+            };
+            let installed = OVERLAY.with(|c| {
+                let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
+                let Some(st) = opt.as_mut() else { return Err(()) };
+                if st.hwnd != parent_hwnd || st.editing_char != Some(idx) {
+                    return Err(());
+                }
+                let old_f = st.char_edit_font.replace(hfont);
+                st.char_edit_hwnd = Some(hwnd_e);
+                Ok(old_f)
+            });
+            match installed {
+                Ok(old_f) => unsafe {
+                    if let Some(f) = old_f {
+                        let _ = DeleteObject(f.into());
+                    }
+                    let _ = SetFocus(Some(hwnd_e));
+                },
+                Err(()) => destroy_editor_handles(Some(hwnd_e), Some(hfont)),
             }
         }
     }
@@ -1752,24 +1873,47 @@ fn open_char_editor(idx: usize) {
 }
 
 #[cfg(windows)]
-fn refresh_char_editor_font(st: &mut OverlayState) {
+fn refresh_char_editor_font_outside_borrow() {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
         CreateFontW, DeleteObject, InvalidateRect, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
         DEFAULT_CHARSET, DEFAULT_PITCH, FF_DONTCARE, OUT_DEFAULT_PRECIS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETFONT};
-    let Some(hwnd_e) = st.char_edit_hwnd else { return };
-    let fam: Vec<u16> = st.char_font_family.encode_utf16().chain(std::iter::once(0)).collect();
-    let font_h = -(st.char_font_size * 96.0 / 72.0).round() as i32;
-    let weight = if st.char_bold { 700 } else { 400 };
-    unsafe {
-        if let Some(old_f) = st.char_edit_font.take() {
-            let _ = DeleteObject(old_f.into());
+    let info = OVERLAY.with(|c| {
+        let opt = c.try_borrow().ok()?;
+        let st = opt.as_ref()?;
+        let hwnd_e = st.char_edit_hwnd?;
+        Some((hwnd_e, st.char_font_family.clone(), st.char_font_size, st.char_bold))
+    });
+    let Some((hwnd_e, family, font_size, bold)) = info else { return };
+    let fam: Vec<u16> = family.encode_utf16().chain(std::iter::once(0)).collect();
+    let font_h = -(font_size * 96.0 / 72.0).round() as i32;
+    let weight = if bold { 700 } else { 400 };
+    let new_font = unsafe {
+        let hf = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
+        let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
+        hf
+    };
+    let old_font = OVERLAY.with(|c| {
+        let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
+        let Some(st) = opt.as_mut() else { return Err(()) };
+        if st.char_edit_hwnd != Some(hwnd_e) {
+            return Err(());
         }
-        let hfont = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-        let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hfont.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
-        st.char_edit_font = Some(hfont);
+        Ok(st.char_edit_font.replace(new_font))
+    });
+    unsafe {
+        match old_font {
+            Ok(Some(old_f)) => {
+                let _ = DeleteObject(old_f.into());
+            }
+            Ok(None) => {}
+            Err(()) => {
+                let _ = DeleteObject(new_font.into());
+                return;
+            }
+        }
         let _ = InvalidateRect(Some(hwnd_e), None, true);
     }
 }
@@ -1817,6 +1961,7 @@ fn commit_char_editor() {
                 let patch = inpaint_char(&st.snapshot.bgra, st.snapshot.width, st.snapshot.height, unit.physical_box, 2);
                 st.annot_mgr.push(Annotation::SingleCharEdit {
                     logical_box: unit.logical_box,
+                    patch_rect: patch.patch_rect,
                     patch_bgra: if patch.success { patch.patch_bgra } else { Vec::new() },
                     patch_w: patch.width,
                     patch_h: patch.height,
@@ -1921,18 +2066,6 @@ unsafe extern "system" fn char_edit_subclass_proc(
 }
 
 #[cfg(windows)]
-fn current_mods() -> u32 {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
-    let mut m = 0u32;
-    unsafe {
-        if GetKeyState(VK_CONTROL.0 as i32) < 0 { m |= MOD_CONTROL; }
-        if GetKeyState(VK_MENU.0 as i32) < 0 { m |= MOD_ALT; }
-        if GetKeyState(VK_SHIFT.0 as i32) < 0 { m |= MOD_SHIFT; }
-    }
-    m
-}
-
-#[cfg(windows)]
 fn is_in_toolbar_ui(st: &OverlayState, mx: i32, my: i32) -> bool {
     if st.state == SnippingState::Selected {
         if !st.tb_row1_rect.is_empty() && st.tb_row1_rect.contains(mx, my) {
@@ -2003,12 +2136,11 @@ fn compute_overlay_cursor(st: &OverlayState, mx: i32, my: i32) -> OverlayCursor 
 #[cfg(windows)]
 fn set_overlay_cursor(cur: OverlayCursor) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        LoadCursorW, SetCursor, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL,
-        IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
+        LoadCursorW, SetCursor, IDC_ARROW, IDC_CROSS, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW,
+        IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
     };
     let id = match cur {
         OverlayCursor::Arrow => IDC_ARROW,
-        OverlayCursor::Hand => IDC_HAND,
         OverlayCursor::Cross => IDC_CROSS,
         OverlayCursor::IBeam => IDC_IBEAM,
         OverlayCursor::Wait => IDC_WAIT,
@@ -2048,17 +2180,24 @@ unsafe extern "system" fn overlay_wnd_proc(
         WM_ERASEBKGND => LRESULT(1),
         WM_CAPTURECHANGED => {
             let changed = OVERLAY.with(|c| {
-                if let Some(st) = c.borrow_mut().as_mut() {
-                    let had = st.tb_pressed_idx.is_some()
-                        || st.active_handle != HandleType::None
-                        || st.is_drawing;
-                    st.tb_pressed_idx = None;
-                    st.active_handle = HandleType::None;
-                    st.is_drawing = false;
-                    had
-                } else {
-                    false
+                if let Ok(mut opt) = c.try_borrow_mut() {
+                    if let Some(st) = opt.as_mut() {
+                        let had = st.tb_pressed_idx.is_some()
+                            || st.active_handle != HandleType::None
+                            || st.is_drawing
+                            || st.state == SnippingState::Selecting;
+                        st.tb_pressed_idx = None;
+                        st.active_handle = HandleType::None;
+                        st.is_drawing = false;
+                        st.pencil_pts.clear();
+                        if st.state == SnippingState::Selecting {
+                            st.state = SnippingState::Idle;
+                            st.selection = RectI::default();
+                        }
+                        return had;
+                    }
                 }
+                false
             });
             if changed {
                 paint_overlay();
@@ -2096,9 +2235,9 @@ unsafe extern "system" fn overlay_wnd_proc(
                 let _ = GetCursorPos(&mut pt);
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let cur = OVERLAY.with(|c| {
-                    c.borrow()
-                        .as_ref()
-                        .map(|s| compute_overlay_cursor(s, pt.x, pt.y))
+                    c.try_borrow()
+                        .ok()
+                        .and_then(|opt| opt.as_ref().map(|s| compute_overlay_cursor(s, pt.x, pt.y)))
                         .unwrap_or(OverlayCursor::Cross)
                 });
                 set_overlay_cursor(cur);
@@ -2110,7 +2249,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             let hdc = HDC(wparam.0 as _);
             let child = lparam.0;
             let color_opt = OVERLAY.with(|c| {
-                let opt = c.borrow();
+                let opt = c.try_borrow().ok()?;
                 let st = opt.as_ref()?;
                 if st.text_edit_hwnd.is_some_and(|h| h.0 as isize == child) {
                     Some(st.annot_color)
@@ -2142,16 +2281,24 @@ unsafe extern "system" fn overlay_wnd_proc(
         }
         WM_OVERLAY_CHARS_READY => {
             let gen = wparam.0 as u64;
-            if let Some((pg, units)) = PENDING_CHARS.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                if pg == gen && OCR_GEN.load(Ordering::SeqCst) == gen {
-                    OVERLAY.with(|c| {
-                        if let Some(st) = c.borrow_mut().as_mut() {
+            let units_opt = {
+                let mut guard = PENDING_CHARS.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.as_ref().is_some_and(|(pg, _)| *pg == gen && OCR_GEN.load(Ordering::SeqCst) == gen) {
+                    guard.take().map(|(_, u)| u)
+                } else {
+                    None
+                }
+            };
+            if let Some(units) = units_opt {
+                OVERLAY.with(|c| {
+                    if let Ok(mut opt) = c.try_borrow_mut() {
+                        if let Some(st) = opt.as_mut() {
                             st.ocr_running = false;
                             st.char_units = units;
                         }
-                    });
-                    paint_overlay();
-                }
+                    }
+                });
+                paint_overlay();
             }
             LRESULT(0)
         }
@@ -2183,24 +2330,30 @@ unsafe extern "system" fn overlay_wnd_proc(
                     paint_overlay();
                 }
                 4 => {
-                    OVERLAY.with(|c| {
-                        if let Some(st) = c.borrow_mut().as_mut() {
-                            st.state = SnippingState::Idle;
-                            st.selection = RectI::default();
-                            st.annot_mgr.clear();
-                            st.current_tool = ToolAction::None;
-                            st.is_drawing = false;
-                            st.tb_hover_idx = None;
-                            st.tb_pressed_idx = None;
-                            st.tb_hover_color_idx = None;
-                            st.tb_hover_custom_color = false;
-                            st.tb_hover_stroke_idx = None;
-                            if st.smart_enabled {
-                                st.smart_candidates = st.snapper.find_candidates_at(mx, my);
-                                st.candidate_idx = 0;
-                            }
+                    let handles = OVERLAY.with(|c| {
+                        let mut opt = c.borrow_mut();
+                        let st = opt.as_mut()?;
+                        st.state = SnippingState::Idle;
+                        st.selection = RectI::default();
+                        st.resize_anchor = RectI::default();
+                        st.annot_mgr.clear();
+                        st.current_tool = ToolAction::None;
+                        st.is_drawing = false;
+                        st.pencil_pts.clear();
+                        st.tb_hover_idx = None;
+                        st.tb_pressed_idx = None;
+                        st.tb_hover_color_idx = None;
+                        st.tb_hover_custom_color = false;
+                        st.tb_hover_stroke_idx = None;
+                        if st.smart_enabled {
+                            st.smart_candidates = st.snapper.find_candidates_at(mx, my);
+                            st.candidate_idx = 0;
                         }
+                        Some(reset_char_state(st))
                     });
+                    if let Some((eh, hf)) = handles {
+                        destroy_editor_handles(eh, hf);
+                    }
                     set_overlay_cursor(OverlayCursor::Cross);
                     paint_overlay();
                 }
@@ -2243,22 +2396,45 @@ unsafe extern "system" fn overlay_wnd_proc(
             });
             if let Some(id) = char_btn {
                 match id {
-                    1 => OVERLAY.with(|c| {
-                        if let Some(st) = c.borrow_mut().as_mut() {
-                            st.char_font_family = match st.char_font_family.as_str() {
-                                "Microsoft YaHei" => "SimSun".into(),
-                                "SimSun" => "Consolas".into(),
-                                _ => "Microsoft YaHei".into(),
-                            };
-                            refresh_char_editor_font(st);
-                        }
-                    }),
-                    2 => OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.char_bold = !st.char_bold; refresh_char_editor_font(st); } }),
-                    3 => OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.char_font_size = (st.char_font_size - 1.0).max(8.0); refresh_char_editor_font(st); } }),
-                    4 => OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.char_font_size = (st.char_font_size + 1.0).min(72.0); refresh_char_editor_font(st); } }),
+                    1 => {
+                        OVERLAY.with(|c| {
+                            if let Some(st) = c.borrow_mut().as_mut() {
+                                st.char_font_family = match st.char_font_family.as_str() {
+                                    "Microsoft YaHei" => "SimSun".into(),
+                                    "SimSun" => "Consolas".into(),
+                                    _ => "Microsoft YaHei".into(),
+                                };
+                            }
+                        });
+                        refresh_char_editor_font_outside_borrow();
+                    }
+                    2 => {
+                        OVERLAY.with(|c| {
+                            if let Some(st) = c.borrow_mut().as_mut() {
+                                st.char_bold = !st.char_bold;
+                            }
+                        });
+                        refresh_char_editor_font_outside_borrow();
+                    }
+                    3 => {
+                        OVERLAY.with(|c| {
+                            if let Some(st) = c.borrow_mut().as_mut() {
+                                st.char_font_size = (st.char_font_size - 1.0).max(8.0);
+                            }
+                        });
+                        refresh_char_editor_font_outside_borrow();
+                    }
+                    4 => {
+                        OVERLAY.with(|c| {
+                            if let Some(st) = c.borrow_mut().as_mut() {
+                                st.char_font_size = (st.char_font_size + 1.0).min(72.0);
+                            }
+                        });
+                        refresh_char_editor_font_outside_borrow();
+                    }
                     5 => {
                         let cur = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.char_color).unwrap_or(0x141414));
-                        if let Some(nc) = pick_custom_color(cur) {
+                        if let Some(nc) = pick_custom_color(Some(hwnd), cur) {
                             OVERLAY.with(|c| {
                                 if let Some(st) = c.borrow_mut().as_mut() {
                                     st.char_color = nc;
@@ -2339,7 +2515,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                 }
                 Hit::CustomColor => {
                     let cur = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.annot_color).unwrap_or(0xEB1E1E));
-                    if let Some(nc) = pick_custom_color(cur) {
+                    if let Some(nc) = pick_custom_color(Some(hwnd), cur) {
                         OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.annot_color = nc; } });
                     }
                     paint_overlay();
@@ -2367,7 +2543,7 @@ unsafe extern "system" fn overlay_wnd_proc(
             enum PostPress {
                 Text(i32, i32),
                 Char(usize),
-                Capture,
+                Capture(Option<(Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>)>),
                 None,
             }
             let post = OVERLAY.with(|c| {
@@ -2379,7 +2555,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                         st.state = SnippingState::Selecting;
                         st.drag_start = (mx, my);
                         st.selection = RectI::new(mx, my, 0, 0);
-                        PostPress::Capture
+                        PostPress::Capture(Some(reset_char_state(st)))
                     }
                     SnippingState::Selected => {
                         if st.current_tool == ToolAction::Text {
@@ -2398,19 +2574,21 @@ unsafe extern "system" fn overlay_wnd_proc(
                             if st.current_tool == ToolAction::Pencil {
                                 st.pencil_pts = vec![(mx as f32, my as f32)];
                             }
-                            return PostPress::Capture;
+                            return PostPress::Capture(None);
                         }
                         let h = handle_at(st.selection, mx, my, st.scale);
                         if h != HandleType::None {
                             st.active_handle = h;
                             let n = st.selection.normalized();
+                            st.resize_anchor = n;
                             st.move_offset = (mx - n.x, my - n.y);
-                            return PostPress::Capture;
+                            return PostPress::Capture(None);
                         }
                         st.state = SnippingState::Selecting;
                         st.drag_start = (mx, my);
                         st.selection = RectI::new(mx, my, 0, 0);
-                        PostPress::Capture
+                        st.resize_anchor = RectI::default();
+                        PostPress::Capture(Some(reset_char_state(st)))
                     }
                     SnippingState::Selecting => PostPress::None,
                 }
@@ -2418,7 +2596,12 @@ unsafe extern "system" fn overlay_wnd_proc(
             match post {
                 PostPress::Text(x, y) => open_text_editor(x, y),
                 PostPress::Char(ci) => open_char_editor(ci),
-                PostPress::Capture => { SetCapture(hwnd); }
+                PostPress::Capture(handles) => {
+                    if let Some((eh, hf)) = handles {
+                        destroy_editor_handles(eh, hf);
+                    }
+                    SetCapture(hwnd);
+                }
                 PostPress::None => {}
             }
             paint_overlay();
@@ -2447,29 +2630,38 @@ unsafe extern "system" fn overlay_wnd_proc(
                         } else if st.is_drawing {
                             st.annot_curr = (mx, my);
                             if st.current_tool == ToolAction::Pencil {
-                                st.pencil_pts.push((mx as f32, my as f32));
+                                let (fx, fy) = (mx as f32, my as f32);
+                                let push = match st.pencil_pts.last() {
+                                    Some(&(lx, ly)) => (fx - lx) * (fx - lx) + (fy - ly) * (fy - ly) >= 2.25,
+                                    None => true,
+                                };
+                                if push {
+                                    st.pencil_pts.push((fx, fy));
+                                }
                             }
                         } else if st.active_handle != HandleType::None {
                             let max_w = st.snapshot.width as i32;
                             let max_h = st.snapshot.height as i32;
                             let cx = mx.clamp(0, max_w);
                             let cy = my.clamp(0, max_h);
-                            let mut n = st.selection.normalized();
-                            match st.active_handle {
-                                HandleType::TopLeft => { let r = n.right(); let b = n.bottom(); n.x = cx; n.y = cy; n.w = r - cx; n.h = b - cy; }
-                                HandleType::Top => { let b = n.bottom(); n.y = cy; n.h = b - cy; }
-                                HandleType::TopRight => { let b = n.bottom(); n.y = cy; n.w = cx - n.x; n.h = b - cy; }
-                                HandleType::Right => { n.w = cx - n.x; }
-                                HandleType::BottomRight => { n.w = cx - n.x; n.h = cy - n.y; }
-                                HandleType::Bottom => { n.h = cy - n.y; }
-                                HandleType::BottomLeft => { let r = n.right(); n.x = cx; n.w = r - cx; n.h = cy - n.y; }
-                                HandleType::Left => { let r = n.right(); n.x = cx; n.w = r - cx; }
-                                HandleType::Inside => {
-                                    n.x = (mx - st.move_offset.0).clamp(0, (max_w - n.w).max(0));
-                                    n.y = (my - st.move_offset.1).clamp(0, (max_h - n.h).max(0));
-                                }
-                                HandleType::None => {}
-                            }
+                            let a = st.resize_anchor;
+                            let n = match st.active_handle {
+                                HandleType::TopLeft => RectI::new(cx, cy, a.right() - cx, a.bottom() - cy),
+                                HandleType::Top => RectI::new(a.x, cy, a.w, a.bottom() - cy),
+                                HandleType::TopRight => RectI::new(a.x, cy, cx - a.x, a.bottom() - cy),
+                                HandleType::Right => RectI::new(a.x, a.y, cx - a.x, a.h),
+                                HandleType::BottomRight => RectI::new(a.x, a.y, cx - a.x, cy - a.y),
+                                HandleType::Bottom => RectI::new(a.x, a.y, a.w, cy - a.y),
+                                HandleType::BottomLeft => RectI::new(cx, a.y, a.right() - cx, cy - a.y),
+                                HandleType::Left => RectI::new(cx, a.y, a.right() - cx, a.h),
+                                HandleType::Inside => RectI::new(
+                                    (mx - st.move_offset.0).clamp(0, (max_w - a.w).max(0)),
+                                    (my - st.move_offset.1).clamp(0, (max_h - a.h).max(0)),
+                                    a.w,
+                                    a.h,
+                                ),
+                                HandleType::None => a,
+                            };
                             st.selection = n;
                         } else {
                             st.tb_hover_idx = st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
@@ -2514,9 +2706,9 @@ unsafe extern "system" fn overlay_wnd_proc(
                 }
                 return LRESULT(0);
             }
-            OVERLAY.with(|c| {
+            let char_handles = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
-                let Some(st) = opt.as_mut() else { return };
+                let st = opt.as_mut()?;
                 let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
                 if st.state == SnippingState::Selecting {
                     let norm = st.selection.normalized().intersected(full);
@@ -2540,6 +2732,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                         st.selection = norm;
                         st.state = SnippingState::Selected;
                     }
+                    None
                 } else if st.is_drawing {
                     st.is_drawing = false;
                     let r = RectI::new(st.annot_start.0, st.annot_start.1, mx - st.annot_start.0, my - st.annot_start.1).normalized();
@@ -2566,8 +2759,10 @@ unsafe extern "system" fn overlay_wnd_proc(
                         }
                         _ => {}
                     }
+                    None
                 } else if st.active_handle != HandleType::None {
                     let norm = st.selection.normalized().intersected(full);
+                    let changed = norm != st.resize_anchor;
                     if !norm.is_empty() {
                         st.selection = norm;
                     } else {
@@ -2575,9 +2770,15 @@ unsafe extern "system" fn overlay_wnd_proc(
                         st.selection = RectI::default();
                     }
                     st.active_handle = HandleType::None;
+                    if changed { Some(reset_char_state(st)) } else { None }
+                } else {
+                    None
                 }
             });
             let _ = ReleaseCapture();
+            if let Some((eh, hf)) = char_handles {
+                destroy_editor_handles(eh, hf);
+            }
             paint_overlay();
             LRESULT(0)
         }
@@ -2600,13 +2801,18 @@ unsafe extern "system" fn overlay_wnd_proc(
             } else if matches_hotkey(vk, mods, &hk.snipping_ocr) || (mods == MOD_CONTROL && vk == b'O' as u32) || (mods == 0 && vk == b'O' as u32) {
                 trigger_action(TbAction::Ocr);
             } else if matches_hotkey(vk, mods, &hk.snipping_select_all) || (mods == MOD_CONTROL && vk == b'A' as u32) {
-                OVERLAY.with(|c| {
-                    if let Some(st) = c.borrow_mut().as_mut() {
-                        st.selection = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
-                        st.state = SnippingState::Selected;
-                        st.active_handle = HandleType::None;
-                    }
+                let handles = OVERLAY.with(|c| {
+                    let mut opt = c.borrow_mut();
+                    let st = opt.as_mut()?;
+                    st.selection = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                    st.state = SnippingState::Selected;
+                    st.active_handle = HandleType::None;
+                    st.resize_anchor = st.selection;
+                    Some(reset_char_state(st))
                 });
+                if let Some((eh, hf)) = handles {
+                    destroy_editor_handles(eh, hf);
+                }
                 paint_overlay();
             } else if vk == b'C' as u32 && mods == 0 {
                 let rgb_opt = OVERLAY.with(|c| {

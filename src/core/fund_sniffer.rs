@@ -1,6 +1,3 @@
-use regex::Regex;
-use std::sync::OnceLock;
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FundSniffResult {
     pub matched: bool,
@@ -17,6 +14,27 @@ const FAMOUS_FUNDS: &[&str] = &[
     "易方达", "华夏", "广发", "招商中证白酒", "招商白酒", "中欧医疗", "诺安成长", "景顺长城",
     "富国", "天弘", "汇添富", "南方", "嘉实", "博时", "工银瑞信",
 ];
+
+/// Extracts ASCII 6-digit tokens bounded by non-ASCII-digits so codes adjacent to CJK characters match.
+fn extract_six_digit_codes(text: &str) -> Vec<&str> {
+    let mut codes = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i - start == 6 {
+                codes.push(&text[start..i]);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    codes
+}
 
 pub fn sniff_fund(text: &str) -> FundSniffResult {
     let mut result = FundSniffResult::default();
@@ -37,19 +55,18 @@ pub fn sniff_fund(text: &str) -> FundSniffResult {
         }
     }
 
-    static CODE_RE: OnceLock<Option<Regex>> = OnceLock::new();
-    let Some(re) = CODE_RE.get_or_init(|| Regex::new(r"\b(\d{6})\b").ok()) else {
-        return result;
-    };
-    for cap in re.captures_iter(text) {
-        let Some(m) = cap.get(1) else { continue };
-        let code = m.as_str();
-        let p2 = code.get(..2).unwrap_or("");
-        let typical = matches!(p2, "00" | "01" | "02" | "15" | "16" | "50" | "51" | "56" | "58" | "96");
-        if (typical && has_context) || (has_context && !code.is_empty()) {
-            result.matched = true;
-            result.code = code.to_string();
-            return result;
+    if has_context {
+        for code in extract_six_digit_codes(text) {
+            let p2 = code.get(..2).unwrap_or("");
+            let typical = matches!(
+                p2,
+                "00" | "01" | "02" | "15" | "16" | "50" | "51" | "56" | "58" | "96"
+            );
+            if typical {
+                result.matched = true;
+                result.code = code.to_string();
+                return result;
+            }
         }
     }
 
@@ -69,6 +86,17 @@ mod tests {
         assert!(r.matched);
         assert_eq!(r.code, "005827");
         assert_eq!(r.name, "易方达");
+
+        let adj = sniff_fund("基金代码005827净值");
+        assert!(adj.matched);
+        assert_eq!(adj.code, "005827");
+
+        let date_first = sniff_fund("日期 202604 易方达 005827");
+        assert!(date_first.matched);
+        assert_eq!(date_first.code, "005827");
+
+        let false_pos = sniff_fund("202604 收益报告");
+        assert!(!false_pos.matched);
 
         let r2 = sniff_fund("今天天气不错 123456");
         assert!(!r2.matched);

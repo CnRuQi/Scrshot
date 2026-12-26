@@ -1,6 +1,6 @@
 use crate::core::clipboard::set_clipboard_bgra;
 use crate::core::config::AppConfig;
-use crate::core::hotkey::{matches_hotkey, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+use crate::core::hotkey::{current_mods, matches_hotkey, MOD_CONTROL};
 use crate::core::image_exporter::save_bgra_image;
 use crate::core::save_path::{image_filter_pairs, save_with_policy};
 use crate::core::screen_capturer::ScreenSnapshot;
@@ -31,6 +31,7 @@ struct PinState {
     win_w: i32,
     win_h: i32,
     dpr: f64,
+    dark: bool,
     cb: std::sync::Arc<dyn PinCallback>,
 }
 
@@ -106,6 +107,7 @@ pub fn create_pin(snap: ScreenSnapshot, global_rect: RectI, dpr: f64, cb: std::s
         win_w,
         win_h,
         dpr: if dpr > 0.0 { dpr } else { 1.0 },
+        dark: is_dark_mode(AppConfig::load().theme_mode),
         cb,
     });
     with_pins(|m| {
@@ -139,16 +141,16 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
             s.win_h,
             s.opacity,
             s.is_hovered,
+            s.dark,
         ))
     });
-    let Some((orig_bgra, ow, oh, wx, wy, ww, wh, opacity, hovered)) = snapshot else {
+    let Some((orig_bgra, ow, oh, wx, wy, ww, wh, opacity, hovered, dark)) = snapshot else {
         return;
     };
     if ww <= 0 || wh <= 0 {
         return;
     }
 
-    let dark = is_dark_mode(AppConfig::load().theme_mode);
     let pal = palette_for(dark);
     let content_w = (ww - SHADOW_MARGIN * 2).max(1) as usize;
     let content_h = (wh - SHADOW_MARGIN * 2).max(1) as usize;
@@ -297,27 +299,22 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
 }
 
 #[cfg(windows)]
-fn current_mods() -> u32 {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
-    let mut m = 0u32;
-    unsafe {
-        if GetKeyState(VK_CONTROL.0 as i32) < 0 { m |= MOD_CONTROL; }
-        if GetKeyState(VK_MENU.0 as i32) < 0 { m |= MOD_ALT; }
-        if GetKeyState(VK_SHIFT.0 as i32) < 0 { m |= MOD_SHIFT; }
-    }
-    m
-}
-
-#[cfg(windows)]
-fn save_pin(key: isize) {
+fn save_pin(key: isize, hwnd: windows::Win32::Foundation::HWND) {
     let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w as u32, s.orig_h as u32)));
     let Some((bgra, w, h)) = data else { return };
     let default_name = format!("Scrshot_Pin_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
-    let res = save_with_policy(&default_name, "保存贴图", image_filter_pairs(), "png", |p| {
-        save_bgra_image(&bgra, w, h, p)
-    });
+    let res = save_with_policy(
+        &default_name,
+        "保存贴图",
+        image_filter_pairs(),
+        "png",
+        Some(hwnd.0 as isize),
+        |p| save_bgra_image(&bgra, w, h, p),
+    );
     if res.saved && res.auto_saved {
         show_save_toast("已自动保存贴图", &res.file_path);
+    } else if !res.saved && !res.error.is_empty() {
+        show_save_toast("保存贴图失败", &res.error);
     }
 }
 
@@ -334,8 +331,9 @@ unsafe extern "system" fn pin_wnd_proc(
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos,
-        LoadCursorW, PostMessageW, SetCursor, SetForegroundWindow, TrackPopupMenu, IDC_SIZEALL,
-        MF_SEPARATOR, MF_STRING, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        LoadCursorW, PostMessageW, SetCursor, SetForegroundWindow, SetWindowPos, TrackPopupMenu,
+        IDC_SIZEALL, MF_SEPARATOR, MF_STRING, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CAPTURECHANGED,
         WM_CONTEXTMENU, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
         WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_SETCURSOR,
     };
@@ -366,7 +364,7 @@ unsafe extern "system" fn pin_wnd_proc(
         WM_MOUSEMOVE => {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
-            let mut moved = false;
+            let mut moved_to = None;
             let mut enter_hover = false;
             with_pins(|m| {
                 if let Some(s) = m.get_mut(&key) {
@@ -377,7 +375,7 @@ unsafe extern "system" fn pin_wnd_proc(
                     if s.is_dragging {
                         s.win_x = pt.x - s.drag_offset.0;
                         s.win_y = pt.y - s.drag_offset.1;
-                        moved = true;
+                        moved_to = Some((s.win_x, s.win_y));
                     }
                 }
             });
@@ -390,9 +388,17 @@ unsafe extern "system" fn pin_wnd_proc(
                 };
                 let _ = TrackMouseEvent(&mut tme);
                 render_pin_layered(hwnd);
-            } else if moved {
-                render_pin_layered(hwnd);
+            } else if let Some((nx, ny)) = moved_to {
+                let _ = SetWindowPos(hwnd, None, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED => {
+            with_pins(|m| {
+                if let Some(s) = m.get_mut(&key) {
+                    s.is_dragging = false;
+                }
+            });
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -432,9 +438,14 @@ unsafe extern "system" fn pin_wnd_proc(
                     s.opacity = (s.opacity + steps as f64 * 0.05).clamp(0.10, 1.0);
                     return true;
                 }
-                let factor = if steps > 0 { 1.10 } else { 0.90 };
-                let new_scale = s.scale_factor * factor;
-                if (0.20..=5.0).contains(&new_scale) {
+                let factor = if steps > 0 { 1.10f64 } else { 0.90f64 };
+                let max_bytes = 128usize * 1024 * 1024;
+                let max_side_scale = (8192.0 / s.orig_w.max(1) as f64)
+                    .min(8192.0 / s.orig_h.max(1) as f64);
+                let max_mem_scale = ((max_bytes as f64) / (4.0 * s.orig_w.max(1) as f64 * s.orig_h.max(1) as f64)).sqrt();
+                let upper = 5.0f64.min(max_side_scale).min(max_mem_scale).max(0.20);
+                let new_scale = (s.scale_factor * factor.powi(steps.abs())).clamp(0.20, upper);
+                if (new_scale - s.scale_factor).abs() > 1e-4 {
                     let rx = (pt.x - s.win_x) as f64 / s.win_w.max(1) as f64;
                     let ry = (pt.y - s.win_y) as f64 / s.win_h.max(1) as f64;
                     s.scale_factor = new_scale;
@@ -469,7 +480,7 @@ unsafe extern "system" fn pin_wnd_proc(
                     let _ = set_clipboard_bgra(&bgra, w, h);
                 }
             } else if matches_hotkey(vk, mods, &hk.pin_save) || (mods == MOD_CONTROL && vk == b'S' as u32) {
-                save_pin(key);
+                save_pin(key, hwnd);
             }
             LRESULT(0)
         }
@@ -508,7 +519,7 @@ unsafe extern "system" fn pin_wnd_proc(
                             let _ = set_clipboard_bgra(&bgra, w, h);
                         }
                     }
-                    3 => save_pin(key),
+                    3 => save_pin(key, hwnd),
                     4 => {
                         let _ = DestroyWindow(hwnd);
                     }

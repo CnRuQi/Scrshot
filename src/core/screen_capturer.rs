@@ -317,6 +317,7 @@ pub fn capture_rect_physical(rect: RectI) -> ScreenSnapshot {
         if !ok {
             return ScreenSnapshot::default();
         }
+        let _ = windows::Win32::Graphics::Gdi::GdiFlush();
 
         let mut bgra = Vec::new();
         if bgra.try_reserve_exact(byte_len).is_err() {

@@ -8,23 +8,26 @@ pub const DEFAULT_INSTANCE_NAME: &str = "Scrshot_SingleInstance_Mutex_Unique";
 // IPC messages sent from --ui child processes to daemon hidden window
 pub const WM_IPC_CONFIG_CHANGED: u32 = 0x8000 + 10; // WM_APP + 10
 pub const WM_IPC_PLUGINS_CHANGED: u32 = 0x8000 + 11;
-pub const WM_IPC_CHECK_UPDATE: u32 = 0x8000 + 12;
 pub const WM_IPC_OPEN_PLUGINS: u32 = 0x8000 + 13;
 pub const WM_IPC_QUIT_FOR_UPDATE: u32 = 0x8000 + 14;
-pub const WM_IPC_OPEN_UPDATE: u32 = 0x8000 + 15;
 pub const WM_IPC_CLEAR_UPDATE_BADGE: u32 = 0x8000 + 16;
+pub const WM_IPC_SWITCH_SETTINGS_PLUGINS: u32 = 0x8000 + 17;
 
 pub fn ipc_window_class(instance_name: &str) -> String {
     format!("{instance_name}_IPC")
 }
 
+pub fn settings_ipc_window_class(instance_name: &str) -> String {
+    format!("{instance_name}_SettingsIPC")
+}
+
 #[cfg(windows)]
-pub fn notify_daemon(instance_name: &str, msg: u32) {
+pub fn notify_window_class(class_name: &str, msg: u32) {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
-    let cls: Vec<u16> = ipc_window_class(instance_name)
+    let cls: Vec<u16> = class_name
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -36,6 +39,14 @@ pub fn notify_daemon(instance_name: &str, msg: u32) {
         }
     }
 }
+
+#[cfg(windows)]
+pub fn notify_daemon(instance_name: &str, msg: u32) {
+    notify_window_class(&ipc_window_class(instance_name), msg);
+}
+
+#[cfg(not(windows))]
+pub fn notify_window_class(_class_name: &str, _msg: u32) {}
 
 #[cfg(not(windows))]
 pub fn notify_daemon(_instance_name: &str, _msg: u32) {}

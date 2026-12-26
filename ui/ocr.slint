@@ -401,7 +401,7 @@ export component OcrWindow inherits Window {
                     primary: true;
                     width: 110px;
                     height: 34px;
-                    enabled: root.recognized-text != "";
+                    enabled: !root.is-ocr-loading && root.recognized-text != "";
                     clicked => { root.copy-orig-clicked(root.recognized-text); }
                 }
                 MButton {

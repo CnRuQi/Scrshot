@@ -15,12 +15,22 @@ pub fn build_autostart_command() -> String {
     build_autostart_command_for(&exe, cfg.silent_start)
 }
 
+pub fn extract_exe_from_run_command(cmd: &str) -> String {
+    let t = cmd.trim();
+    if let Some(rest) = t.strip_prefix('"') {
+        if let Some(end) = rest.find('"') {
+            return rest[..end].trim().to_string();
+        }
+    }
+    t.split_whitespace().next().unwrap_or("").trim().to_string()
+}
+
 #[cfg(windows)]
-pub fn is_auto_start_enabled() -> bool {
+fn read_run_value() -> Option<String> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_EXPAND_SZ,
-        REG_SZ, REG_VALUE_TYPE,
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
     };
 
     let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0"
@@ -39,7 +49,7 @@ pub fn is_auto_start_enabled() -> bool {
     }
     .is_err()
     {
-        return false;
+        return None;
     }
 
     let mut reg_type = REG_VALUE_TYPE(0);
@@ -58,7 +68,7 @@ pub fn is_auto_start_enabled() -> bool {
         unsafe {
             let _ = RegCloseKey(hkey);
         }
-        return false;
+        return None;
     }
 
     let wchar_count = (data_size as usize).div_ceil(2);
@@ -78,11 +88,23 @@ pub fn is_auto_start_enabled() -> bool {
         let _ = RegCloseKey(hkey);
     }
     if res2.is_err() || (reg_type != REG_SZ && reg_type != REG_EXPAND_SZ) {
-        return false;
+        return None;
     }
     let len = (actual_size as usize / 2).min(buf.len());
-    let s = String::from_utf16_lossy(&buf[..len]);
-    !s.trim_matches('\0').trim().is_empty()
+    let s = String::from_utf16_lossy(&buf[..len])
+        .trim_matches('\0')
+        .trim()
+        .to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+#[cfg(windows)]
+pub fn is_auto_start_enabled() -> bool {
+    read_run_value().is_some()
 }
 
 #[cfg(windows)]
@@ -181,7 +203,21 @@ pub fn set_auto_start_enabled(enable: bool) -> Result<(), String> {
 
 #[cfg(windows)]
 pub fn sync_auto_start_command_if_enabled() {
-    if !is_auto_start_enabled() {
+    let cfg = AppConfig::load();
+    if !cfg.auto_start {
+        return;
+    }
+    let Some(existing) = read_run_value() else {
+        return;
+    };
+    let existing_exe = extract_exe_from_run_command(&existing)
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    let current_exe = exe_path()
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    if existing_exe != current_exe {
         return;
     }
     let cmd = build_autostart_command();
@@ -227,6 +263,18 @@ mod tests {
         assert_eq!(
             build_autostart_command_for(r"C:\Apps\scrshot.exe", true),
             "\"C:\\Apps\\scrshot.exe\" --silent"
+        );
+    }
+
+    #[test]
+    fn test_extract_exe_from_run_command() {
+        assert_eq!(
+            extract_exe_from_run_command(r#""D:\Program Files\Scrshot\scrshot.exe" --silent"#),
+            r"D:\Program Files\Scrshot\scrshot.exe"
+        );
+        assert_eq!(
+            extract_exe_from_run_command(r#"D:\Scrshot\scrshot.exe --silent"#),
+            r"D:\Scrshot\scrshot.exe"
         );
     }
 }

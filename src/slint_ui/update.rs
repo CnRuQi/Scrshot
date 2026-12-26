@@ -1,4 +1,4 @@
-use crate::core::config::{AppConfig, APP_VERSION};
+use crate::core::config::{AppConfig, ProxyProtocol, ProxyType, APP_VERSION};
 use crate::core::ipc::{notify_daemon, WM_IPC_QUIT_FOR_UPDATE};
 use crate::core::theme::is_dark_mode;
 use crate::core::updater::{download_update_zip, execute_updater_and_restart, UpdateInfo};
@@ -6,8 +6,28 @@ use crate::slint_ui::{arg_value, cli_theme_override, open_url_in_browser, run_wi
 use crate::{Theme, UpdateWindow};
 use slint::ComponentHandle;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+fn apply_proxy_cli_overrides(cfg: &mut AppConfig, args: &[String]) {
+    if let Some(t) = arg_value(args, "--proxy-type").and_then(|s| s.parse::<i32>().ok()) {
+        cfg.proxy_type = ProxyType::from_i32(t.clamp(0, 2));
+    }
+    if let Some(p) = arg_value(args, "--proxy-proto").and_then(|s| s.parse::<i32>().ok()) {
+        cfg.proxy_protocol = ProxyProtocol::from_i32(p.clamp(0, 1));
+    }
+    if let Some(h) = arg_value(args, "--proxy-host") {
+        let trimmed = h.trim();
+        if !trimmed.is_empty() {
+            cfg.proxy_host = trimmed.to_string();
+        }
+    }
+    if let Some(port) = arg_value(args, "--proxy-port").and_then(|s| s.parse::<u16>().ok()) {
+        if port >= 1 {
+            cfg.proxy_port = port;
+        }
+    }
+}
 
 pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let info_path = arg_value(args, "--info").map(PathBuf::from);
@@ -71,8 +91,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         .into(),
     );
 
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    let downloaded_zip: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::new(Mutex::new(None));
+    let dl_seq = Arc::new(AtomicU64::new(0));
+    let downloaded_zip: Arc<Mutex<Option<(PathBuf, TempFileGuard)>>> = Arc::new(Mutex::new(None));
 
     win.on_open_github(|| {
         open_url_in_browser("https://github.com/CnRuQi/Scrshot/releases");
@@ -80,13 +101,17 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     {
         let weak = win.as_weak();
-        let cf = cancel_flag.clone();
+        let ac = active_cancel.clone();
+        let seq_c = dl_seq.clone();
         win.on_cancel_clicked(move || {
             if let Some(w) = weak.upgrade() {
                 if w.get_show_confirm() {
                     w.set_show_confirm(false);
                 } else if w.get_is_downloading() {
-                    cf.store(true, Ordering::Relaxed);
+                    seq_c.fetch_add(1, Ordering::SeqCst);
+                    if let Some(flag) = ac.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                        flag.store(true, Ordering::Relaxed);
+                    }
                     w.set_is_downloading(false);
                     w.set_progress_status("已取消下载".into());
                 } else {
@@ -114,8 +139,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     {
         let weak = win.as_weak();
         let info_c = info.clone();
-        let cfg_c = cfg.clone();
-        let cf = cancel_flag.clone();
+        let args_c = args.to_vec();
+        let ac = active_cancel.clone();
+        let seq_c = dl_seq.clone();
         let dz = downloaded_zip.clone();
         win.on_confirm_download(move || {
             if info_c.download_url.trim().is_empty() {
@@ -124,7 +150,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 }
                 return;
             }
-            cf.store(false, Ordering::Relaxed);
+            if let Some(prev) = ac.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                prev.store(true, Ordering::Relaxed);
+            }
+            let my_flag = Arc::new(AtomicBool::new(false));
+            *ac.lock().unwrap_or_else(|e| e.into_inner()) = Some(my_flag.clone());
+            let my_seq = seq_c.fetch_add(1, Ordering::SeqCst) + 1;
+            *dz.lock().unwrap_or_else(|e| e.into_inner()) = None;
+
             if let Some(w) = weak.upgrade() {
                 w.set_is_downloading(true);
                 w.set_is_downloaded(false);
@@ -134,11 +167,15 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             }
             let weak_t = weak.clone();
             let info_t = info_c.clone();
-            let cfg_t = cfg_c.clone();
-            let cf_t = cf.clone();
+            let mut cfg_t = AppConfig::load();
+            apply_proxy_cli_overrides(&mut cfg_t, &args_c);
+            let seq_t = seq_c.clone();
             let dz_t = dz.clone();
             std::thread::spawn(move || {
-                let res = download_update_zip(&info_t, &cfg_t, cf_t, |got, total, speed| {
+                let res = download_update_zip(&info_t, &cfg_t, my_flag, |got, total, speed| {
+                    if seq_t.load(Ordering::SeqCst) != my_seq {
+                        return;
+                    }
                     let pct = if total > 0 {
                         (got as f32 / total as f32).clamp(0.0, 1.0)
                     } else {
@@ -151,7 +188,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                         speed
                     );
                     let w_ui = weak_t.clone();
+                    let seq_cb = seq_t.clone();
                     let _ = slint::invoke_from_event_loop(move || {
+                        if seq_cb.load(Ordering::SeqCst) != my_seq {
+                            return;
+                        }
                         if let Some(w) = w_ui.upgrade() {
                             w.set_progress(pct);
                             w.set_progress_status(msg.into());
@@ -161,8 +202,17 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 let w_ui = weak_t.clone();
                 match res {
                     Ok(path) => {
-                        *dz_t.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+                        let guard = TempFileGuard::from_path(path.clone());
+                        if seq_t.load(Ordering::SeqCst) != my_seq {
+                            drop(guard);
+                            return;
+                        }
+                        *dz_t.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, guard));
+                        let seq_cb = seq_t.clone();
                         let _ = slint::invoke_from_event_loop(move || {
+                            if seq_cb.load(Ordering::SeqCst) != my_seq {
+                                return;
+                            }
                             if let Some(w) = w_ui.upgrade() {
                                 w.set_is_downloading(false);
                                 w.set_is_downloaded(true);
@@ -172,7 +222,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                         });
                     }
                     Err(err) => {
+                        if seq_t.load(Ordering::SeqCst) != my_seq {
+                            return;
+                        }
+                        let seq_cb = seq_t.clone();
                         let _ = slint::invoke_from_event_loop(move || {
+                            if seq_cb.load(Ordering::SeqCst) != my_seq {
+                                return;
+                            }
                             if let Some(w) = w_ui.upgrade() {
                                 w.set_is_downloading(false);
                                 w.set_error_text(err.into());
@@ -189,10 +246,17 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let dz = downloaded_zip.clone();
         let inst = instance_name.to_string();
         win.on_restart_and_update(move || {
-            let zip_opt = dz.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let zip_opt = dz
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map(|(p, _)| p.clone());
             let Some(zip_path) = zip_opt else { return };
             match execute_updater_and_restart(&zip_path, parent_pid, false) {
                 Ok(()) => {
+                    if let Some((_, mut guard)) = dz.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                        guard.disarm();
+                    }
                     notify_daemon(&inst, WM_IPC_QUIT_FOR_UPDATE);
                     if let Some(w) = weak.upgrade() {
                         let _ = w.hide();
@@ -208,5 +272,10 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         });
     }
 
-    run_window(&win, dark, smoke_test)
+    let rc = run_window(&win, dark, smoke_test);
+    dl_seq.fetch_add(1, Ordering::SeqCst);
+    if let Some(flag) = active_cancel.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        flag.store(true, Ordering::Relaxed);
+    }
+    rc
 }

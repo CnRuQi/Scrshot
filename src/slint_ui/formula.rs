@@ -51,31 +51,67 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     let req_seq = Arc::new(AtomicU64::new(0));
 
-    let trigger_render = |w_weak: slint::Weak<FormulaWindow>, latex: String| {
-        if latex.trim().is_empty() {
-            return;
-        }
-        let cfg_now = AppConfig::load();
-        std::thread::spawn(move || {
-            if let Ok(png) = render_formula_png(&latex, &cfg_now) {
-                if let Ok(img) = image::load_from_memory(&png) {
-                    let rgba = img.to_rgba8();
-                    let (rw, rh) = rgba.dimensions();
-                    let raw = rgba.into_raw();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(w) = w_weak.upgrade() {
-                            w.set_rendered_image(rgba_to_slint_image(&raw, rw, rh));
-                            w.set_has_rendered_image(true);
-                        }
-                    });
-                }
+    let trigger_render = {
+        let seq_r = req_seq.clone();
+        move |w_weak: slint::Weak<FormulaWindow>, latex: String, my_seq: u64| {
+            if latex.trim().is_empty() {
+                return;
             }
-        });
+            let cfg_now = AppConfig::load();
+            let seq_t = seq_r.clone();
+            std::thread::spawn(move || {
+                let res = render_formula_png(&latex, &cfg_now);
+                if seq_t.load(Ordering::SeqCst) != my_seq {
+                    return;
+                }
+                match res {
+                    Ok(png) => match image::load_from_memory(&png) {
+                        Ok(img) => {
+                            let rgba = img.to_rgba8();
+                            let (rw, rh) = rgba.dimensions();
+                            let raw = rgba.into_raw();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if seq_t.load(Ordering::SeqCst) != my_seq {
+                                    return;
+                                }
+                                if let Some(w) = w_weak.upgrade() {
+                                    w.set_rendered_image(rgba_to_slint_image(&raw, rw, rh));
+                                    w.set_has_rendered_image(true);
+                                }
+                            });
+                        }
+                        Err(e) => {
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if seq_t.load(Ordering::SeqCst) != my_seq {
+                                    return;
+                                }
+                                if let Some(w) = w_weak.upgrade() {
+                                    w.set_has_rendered_image(false);
+                                    w.set_render_placeholder(format!("预览图像解码失败：{e}").into());
+                                }
+                            });
+                        }
+                    },
+                    Err(e) => {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if seq_t.load(Ordering::SeqCst) != my_seq {
+                                return;
+                            }
+                            if let Some(w) = w_weak.upgrade() {
+                                w.set_has_rendered_image(false);
+                                w.set_render_placeholder(format!("在线预览渲染失败：{e}").into());
+                            }
+                        });
+                    }
+                }
+            });
+        }
     };
 
     let start_rec = {
         let img_c = img_arc.clone();
         let seq_c = req_seq.clone();
+        let tr = trigger_render.clone();
         move |w_weak: slint::Weak<FormulaWindow>, mode: &'static str| {
             let Some((bgra, iw, ih)) = img_c.as_ref().clone() else {
                 if let Some(w) = w_weak.upgrade() {
@@ -96,6 +132,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 w.set_show_online_render_btn(mode == "Offline");
             }
             let seq_t = seq_c.clone();
+            let tr_t = tr.clone();
             let cfg_now = AppConfig::load();
             std::thread::spawn(move || {
                 let res = recognize_formula(&bgra, iw, ih, mode, &cfg_now);
@@ -104,6 +141,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 }
                 let w_ui = w_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    if seq_t.load(Ordering::SeqCst) != my_seq {
+                        return;
+                    }
                     if let Some(w) = w_ui.upgrade() {
                         w.set_is_loading(false);
                         if res.success {
@@ -111,15 +151,21 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                             w.set_latex_text(res.latex.clone().into());
                             w.set_status_text(format!("{} · {} ms", res.engine_name, res.elapsed_ms).into());
                             if res.is_offline {
+                                w.set_channel_index(1);
+                                w.set_no_token_banner(false);
                                 w.set_error_kind(2);
                                 w.set_render_placeholder("离线模式已禁用自动外发，可点击右上角「在线渲染预览」".into());
                                 w.set_show_online_render_btn(true);
                             } else {
-                                trigger_render(w_weak.clone(), res.latex);
+                                tr_t(w_weak.clone(), res.latex, my_seq);
                             }
                         } else {
-                            let is_no_token = cfg_now.simple_tex_token.trim().is_empty() && mode == "Online";
-                            w.set_error_kind(if is_no_token { 1 } else { 3 });
+                            let show_tok = res.is_auth_error
+                                || (cfg_now.simple_tex_token.trim().is_empty() && mode == "Online");
+                            if res.is_auth_error {
+                                w.set_no_token_banner(true);
+                            }
+                            w.set_error_kind(if show_tok { 1 } else { 3 });
                             w.set_status_text(res.engine_name.into());
                             w.set_render_placeholder(res.error_message.into());
                         }
@@ -201,9 +247,12 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     {
         let weak = win.as_weak();
+        let tr = trigger_render.clone();
+        let seq_c = req_seq.clone();
         win.on_online_render_clicked(move |latex| {
             if !latex.trim().is_empty() {
-                trigger_render(weak.clone(), latex.to_string());
+                let cur_seq = seq_c.load(Ordering::SeqCst);
+                tr(weak.clone(), latex.to_string(), cur_seq);
             }
         });
     }

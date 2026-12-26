@@ -112,13 +112,57 @@ fn env_proxy_fallback() -> Option<String> {
     None
 }
 
-fn normalize_proxy_url(s: &str) -> String {
+pub(crate) fn normalize_proxy_url(s: &str) -> String {
     let t = s.trim();
-    let low = t.to_ascii_lowercase();
-    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("socks5://") {
-        t.to_string()
+    if let Some(pos) = t.find("://") {
+        let scheme = t[..pos].to_ascii_lowercase();
+        let rest = &t[pos + 3..];
+        let norm_scheme = match scheme.as_str() {
+            "https" => "http",
+            "socks5h" => "socks5",
+            "http" | "socks" | "socks4" | "socks4a" | "socks5" => scheme.as_str(),
+            _ => scheme.as_str(),
+        };
+        format!("{norm_scheme}://{rest}")
     } else {
         format!("http://{t}")
+    }
+}
+
+pub(crate) fn resolve_proxy_url(
+    proxy_type: ProxyType,
+    protocol: ProxyProtocol,
+    host: &str,
+    port: u16,
+) -> Result<Option<String>, String> {
+    match proxy_type {
+        ProxyType::Direct => Ok(None),
+        ProxyType::System => Ok(detect_system_proxy_url()),
+        ProxyType::Custom => {
+            let h = host.trim();
+            if h.is_empty() || port == 0 {
+                return Err("自定义代理地址或端口无效".into());
+            }
+            if h.contains("://") {
+                if let Some((parsed_host, parsed_port, parsed_proto)) = parse_proxy_string(h) {
+                    let scheme = match parsed_proto {
+                        ProxyProtocol::Socks5 => "socks5",
+                        ProxyProtocol::Http => "http",
+                    };
+                    let url = format!("{scheme}://{parsed_host}:{parsed_port}");
+                    ureq::Proxy::new(&url).map_err(|e| format!("代理地址格式无效: {e}"))?;
+                    return Ok(Some(url));
+                }
+                return Err("代理主机请勿包含未带端口的协议前缀 (例如请填 127.0.0.1)".into());
+            }
+            let scheme = match protocol {
+                ProxyProtocol::Socks5 => "socks5",
+                ProxyProtocol::Http => "http",
+            };
+            let url = format!("{scheme}://{h}:{port}");
+            ureq::Proxy::new(&url).map_err(|e| format!("代理地址格式无效: {e}"))?;
+            Ok(Some(url))
+        }
     }
 }
 
@@ -126,7 +170,7 @@ pub fn build_ureq_agent(cfg: &AppConfig, timeout_secs: u64) -> ureq::Agent {
     build_ureq_agent_for(cfg.proxy_type, cfg.proxy_protocol, &cfg.proxy_host, cfg.proxy_port, timeout_secs)
 }
 
-pub fn build_ureq_agent_for(
+fn build_ureq_agent_for(
     proxy_type: ProxyType,
     protocol: ProxyProtocol,
     host: &str,
@@ -140,24 +184,7 @@ pub fn build_ureq_agent_for(
         .timeout_write(Duration::from_secs(timeout))
         .redirects(10);
 
-    let proxy_url = match proxy_type {
-        ProxyType::Direct => None,
-        ProxyType::System => detect_system_proxy_url(),
-        ProxyType::Custom => {
-            let h = host.trim();
-            if h.is_empty() || port == 0 {
-                None
-            } else {
-                let scheme = match protocol {
-                    ProxyProtocol::Socks5 => "socks5",
-                    ProxyProtocol::Http => "http",
-                };
-                Some(format!("{scheme}://{h}:{port}"))
-            }
-        }
-    };
-
-    if let Some(url) = proxy_url {
+    if let Ok(Some(url)) = resolve_proxy_url(proxy_type, protocol, host, port) {
         if let Ok(p) = ureq::Proxy::new(&url) {
             builder = builder.proxy(p);
         }
@@ -173,8 +200,8 @@ pub fn test_connection_with_config(
     target_url: &str,
 ) -> (bool, u64, String) {
     let h = host.trim();
-    if proxy_type == ProxyType::Custom && (h.is_empty() || port == 0) {
-        return (false, 0, "连接失败: 自定义代理地址或端口无效".into());
+    if let Err(err) = resolve_proxy_url(proxy_type, protocol, h, port) {
+        return (false, 0, format!("连接失败: {err}"));
     }
     let url = if target_url.trim().is_empty() {
         "https://github.com"
@@ -222,5 +249,22 @@ mod tests {
             Some(("127.0.0.1".into(), 10808, ProxyProtocol::Socks5))
         );
         assert_eq!(parse_proxy_string("invalid"), None);
+        assert_eq!(normalize_proxy_url("HTTPS://127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalize_proxy_url("HTTP://127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalize_proxy_url("socks5h://127.0.0.1:1080"), "socks5://127.0.0.1:1080");
+        assert_eq!(normalize_proxy_url("socks://127.0.0.1:1080"), "socks://127.0.0.1:1080");
+        assert!(resolve_proxy_url(ProxyType::Custom, ProxyProtocol::Http, "http://127.0.0.1", 7890).is_err());
+        assert_eq!(
+            resolve_proxy_url(ProxyType::Custom, ProxyProtocol::Http, "127.0.0.1", 7890),
+            Ok(Some("http://127.0.0.1:7890".into()))
+        );
+        let (ok, _, msg) = test_connection_with_config(
+            ProxyType::Custom,
+            ProxyProtocol::Http,
+            "http://127.0.0.1",
+            7890,
+            "https://github.com",
+        );
+        assert!(!ok && msg.contains("连接失败"));
     }
 }

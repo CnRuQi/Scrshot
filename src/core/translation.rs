@@ -8,11 +8,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use super::config::AppConfig;
-use super::formula::{
-    find_file_recursive, percent_encode, read_http_string_capped, run_command_with_timeout,
-    TempFileGuard,
-};
-use super::paths::{exe_dir, plugins_root_dir, temp_dir};
+use super::formula::{find_file_recursive, percent_encode, read_http_string_capped, run_command_with_timeout};
+use super::paths::{plugin_search_roots, temp_dir, TempFileGuard};
 use super::proxy::build_ureq_agent;
 
 #[derive(Debug, Clone, Default)]
@@ -43,30 +40,28 @@ pub fn language_pairs() -> &'static [(&'static str, &'static str, &'static str)]
     ]
 }
 
-pub fn find_translation_exe() -> Option<PathBuf> {
-    let app = exe_dir();
+fn find_translation_exe() -> Option<PathBuf> {
     let targets = [
         "translator-engine.exe",
         "offline-translator.exe",
         "ctranslate2-runner.exe",
         "marian-cli.exe",
     ];
-    let candidates = [
-        app.join("plugins/translation/translator-engine.exe"),
-        app.join("plugins/translation/offline-translator.exe"),
-        app.join("plugins/scrshot-plugin-translation-en-zh/translator-engine.exe"),
-        app.join("plugins/scrshot-plugin-translation-en-zh/offline-translator.exe"),
-        app.join("plugins/translation/ctranslate2-runner.exe"),
-        app.join("plugins/translation/marian-cli.exe"),
-        PathBuf::from("plugins/translation/translator-engine.exe"),
-    ];
-    for c in candidates {
-        if c.is_file() {
-            return Some(c);
+    for root in plugin_search_roots() {
+        for sub in ["translation", "scrshot-plugin-translation-en-zh"] {
+            let d = root.join(sub);
+            for t in targets {
+                let c = d.join(t);
+                if c.is_file() {
+                    return Some(c);
+                }
+            }
+        }
+        if let Some(found) = find_file_recursive(&root, &targets) {
+            return Some(found);
         }
     }
-    find_file_recursive(&plugins_root_dir(), &targets)
-        .or_else(|| find_file_recursive(Path::new("plugins"), &targets))
+    None
 }
 
 fn find_models_dir(exe_opt: Option<&Path>) -> Option<PathBuf> {
@@ -84,14 +79,15 @@ fn find_models_dir(exe_opt: Option<&Path>) -> Option<PathBuf> {
             }
         }
     }
-    let app = exe_dir();
-    [
-        app.join("plugins/translation/models"),
-        app.join("plugins/scrshot-plugin-translation-en-zh/models"),
-        PathBuf::from("plugins/translation/models"),
-    ]
-    .into_iter()
-    .find(|c| c.is_dir())
+    for root in plugin_search_roots() {
+        for sub in ["translation/models", "scrshot-plugin-translation-en-zh/models"] {
+            let c = root.join(sub);
+            if c.is_dir() {
+                return Some(c);
+            }
+        }
+    }
+    None
 }
 
 fn check_local_ollama_model() -> Option<String> {
@@ -114,8 +110,27 @@ fn check_local_ollama_model() -> Option<String> {
     Some(first)
 }
 
+pub fn is_offline_translation_exe_ready() -> bool {
+    find_translation_exe().is_some()
+}
+
 pub fn is_offline_translation_ready() -> bool {
-    check_local_ollama_model().is_some() || find_translation_exe().is_some()
+    find_translation_exe().is_some() || check_local_ollama_model().is_some()
+}
+
+fn ollama_lang_name(code: &str, is_target: bool) -> &'static str {
+    match code {
+        "zh" if is_target => "Simplified Chinese",
+        "zh" => "Chinese",
+        "en" => "English",
+        "ja" => "Japanese",
+        "ko" => "Korean",
+        "ru" => "Russian",
+        "fr" => "French",
+        "de" => "German",
+        _ if is_target => "target language",
+        _ => "source language",
+    }
 }
 
 pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult {
@@ -129,18 +144,8 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
     }
 
     if let Some(model) = check_local_ollama_model() {
-        let lang_from = match src {
-            "zh" => "Chinese",
-            "en" => "English",
-            "ja" => "Japanese",
-            _ => "source language",
-        };
-        let lang_to = match tgt {
-            "zh" => "Simplified Chinese",
-            "en" => "English",
-            "ja" => "Japanese",
-            _ => "target language",
-        };
+        let lang_from = ollama_lang_name(src, false);
+        let lang_to = ollama_lang_name(tgt, true);
         let prompt = format!(
             "You are an expert translation engine. Translate the following text from {lang_from} to {lang_to}. Keep the original paragraph layout. Output ONLY the raw translated text with NO conversational filler, NO quotes, NO explanation:\n\n{text}"
         );
@@ -179,7 +184,7 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
         return TranslationResult {
             success: false,
             engine_name: "本地离线神经网络".into(),
-            error_message: "未检测到本地离线大模型或独立插件。\n请启动本地大模型服务 (如 Ollama) 或在 plugins/translation/ 目录放入模型包。".into(),
+            error_message: "未检测到本地离线大模型或独立插件。\n请启动本地大模型服务 (如 Ollama) 或在设置 → 插件中心安装离线翻译包。".into(),
             elapsed_ms: start.elapsed().as_millis() as u64,
             ..Default::default()
         };
@@ -192,8 +197,8 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
     let pid = std::process::id();
     let in_file = temp_dir().join(format!("scrshot_trans_in_{pid}_{stamp}.txt"));
     let out_file = temp_dir().join(format!("scrshot_trans_out_{pid}_{stamp}.txt"));
-    let _in_guard = TempFileGuard(in_file.clone());
-    let _out_guard = TempFileGuard(out_file.clone());
+    let _in_guard = TempFileGuard::from_path(in_file.clone());
+    let _out_guard = TempFileGuard::from_path(out_file.clone());
     if fs::write(&in_file, text.as_bytes()).is_err() {
         return TranslationResult {
             success: false,
@@ -243,6 +248,21 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
         }
     };
 
+    if !output.success {
+        let err_out = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return TranslationResult {
+            success: false,
+            engine_name: "本地离线神经网络".into(),
+            error_message: if err_out.is_empty() {
+                "离线翻译引擎异常退出".into()
+            } else {
+                err_out
+            },
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            ..Default::default()
+        };
+    }
+
     let mut file_buf = Vec::new();
     if let Ok(f) = fs::File::open(&out_file) {
         let _ = f.take(4 * 1024 * 1024).read_to_end(&mut file_buf);
@@ -250,10 +270,15 @@ pub fn translate_offline(text: &str, src: &str, tgt: &str) -> TranslationResult 
     let mut translated = String::from_utf8_lossy(&file_buf).trim().to_string();
     if translated.is_empty() {
         let std_out = String::from_utf8_lossy(&output.stdout);
-        translated = serde_json::from_str::<Value>(&std_out)
-            .ok()
-            .and_then(|v| v.get("result").and_then(|r| r.as_str()).map(|s| s.to_string()))
-            .unwrap_or_else(|| std_out.trim().to_string());
+        let trimmed = std_out.trim();
+        translated = match serde_json::from_str::<Value>(trimmed) {
+            Ok(v) => v
+                .get("result")
+                .and_then(|r| r.as_str())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default(),
+            Err(_) => trimmed.to_string(),
+        };
     }
 
     if translated.is_empty() {
@@ -358,18 +383,19 @@ pub fn translate_online(text: &str, src: &str, tgt: &str, cfg: &AppConfig) -> Tr
         }
     }
 
-    // 2. Fallback: Google GTX
+    // 2. Fallback: Google GTX via POST form to avoid HTTP 414 on long OCR text
     let gtx_agent = build_ureq_agent(cfg, 4);
-    let url = format!(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&sl={}&tl={}&dt=t&q={}",
+    let gtx_body = format!(
+        "client=gtx&sl={}&tl={}&dt=t&q={}",
         percent_encode(map_google_lang(src)),
         percent_encode(map_google_lang(tgt)),
         percent_encode(text)
     );
     if let Ok(resp) = gtx_agent
-        .get(&url)
+        .post("https://translate.googleapis.com/translate_a/single")
+        .set("Content-Type", "application/x-www-form-urlencoded")
         .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-        .call()
+        .send_string(&gtx_body)
     {
         if let Ok(data) = read_http_string_capped(resp, 2 * 1024 * 1024) {
             if let Ok(Value::Array(root)) = serde_json::from_str::<Value>(&data) {
@@ -403,7 +429,7 @@ pub fn translate_online(text: &str, src: &str, tgt: &str, cfg: &AppConfig) -> Tr
     }
 }
 
-pub fn parse_youdao_html(html: &str) -> Option<String> {
+fn parse_youdao_html(html: &str) -> Option<String> {
     static UL_RE: OnceLock<Option<Regex>> = OnceLock::new();
     static LI_RE: OnceLock<Option<Regex>> = OnceLock::new();
     static TAG_RE: OnceLock<Option<Regex>> = OnceLock::new();
@@ -422,13 +448,14 @@ pub fn parse_youdao_html(html: &str) -> Option<String> {
     for cap in li_re.captures_iter(ul) {
         let Some(inner) = cap.get(1) else { continue };
         let stripped = tag_re.replace_all(inner.as_str(), "");
+        // Decode &amp; last to avoid double-unescaping sequences like &amp;lt;div&amp;gt;
         let unesc = stripped
             .replace("&quot;", "\"")
-            .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&#39;", "'")
-            .replace("&nbsp;", " ");
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&");
         let t = unesc.trim();
         if !t.is_empty() {
             lines.push(t.to_string());
@@ -446,8 +473,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_youdao() {
-        let html = r##"<div><ul id="translateResult"><li>你好 &amp; 世界</li><li><a href="#">测试</a></li></ul></div>"##;
-        assert_eq!(parse_youdao_html(html).as_deref(), Some("你好 & 世界\n测试"));
+    fn test_parse_youdao_and_lang_map() {
+        let html = r##"<div><ul id="translateResult"><li>你好 &amp; 世界 &amp;lt;div&amp;gt;</li><li><a href="#">测试</a></li></ul></div>"##;
+        assert_eq!(parse_youdao_html(html).as_deref(), Some("你好 & 世界 &lt;div&gt;\n测试"));
+        assert_eq!(ollama_lang_name("ko", true), "Korean");
+        assert_eq!(ollama_lang_name("ru", true), "Russian");
+        assert_eq!(ollama_lang_name("fr", true), "French");
+        assert_eq!(ollama_lang_name("de", true), "German");
     }
 }

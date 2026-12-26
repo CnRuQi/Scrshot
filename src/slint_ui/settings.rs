@@ -1,8 +1,9 @@
 use crate::core::config::{AppConfig, HotkeyConfigData, ProxyProtocol, ProxyType, ThemeMode, APP_VERSION};
 use crate::core::hotkey::{format_hotkey, parse_hotkey, KeyCombo, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use crate::core::ipc::{
-    find_daemon_pid, focus_window_by_title, make_temp_handoff_path, notify_daemon, spawn_ui_child,
-    WM_IPC_CLEAR_UPDATE_BADGE, WM_IPC_CONFIG_CHANGED,
+    find_daemon_pid, focus_window_by_title, make_temp_handoff_path, notify_daemon,
+    settings_ipc_window_class, spawn_ui_child, WM_IPC_CLEAR_UPDATE_BADGE, WM_IPC_CONFIG_CHANGED,
+    WM_IPC_SWITCH_SETTINGS_PLUGINS,
 };
 use crate::core::proxy::{parse_proxy_string, test_connection_with_config};
 use crate::core::save_path::pick_folder_dialog;
@@ -246,7 +247,7 @@ fn build_live_network_cfg(win: &SettingsWindow) -> AppConfig {
     cfg
 }
 
-fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo) {
+fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo, cfg: &AppConfig) {
     if focus_window_by_title("检查更新 - Scrshot") {
         return;
     }
@@ -260,6 +261,10 @@ fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo) {
                 &[
                     ("--info", p.to_string_lossy().to_string()),
                     ("--parent-pid", pid),
+                    ("--proxy-type", (cfg.proxy_type as i32).to_string()),
+                    ("--proxy-proto", (cfg.proxy_protocol as i32).to_string()),
+                    ("--proxy-host", cfg.proxy_host.clone()),
+                    ("--proxy-port", cfg.proxy_port.to_string()),
                 ],
             );
             if spawned.is_none() {
@@ -268,6 +273,138 @@ fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo) {
         }
     }
 }
+
+#[cfg(windows)]
+fn start_settings_ipc_listener(
+    instance_name: &str,
+    weak: slint::Weak<SettingsWindow>,
+) -> Option<(isize, std::thread::JoinHandle<()>)> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageW, PostQuitMessage,
+        RegisterClassW, TranslateMessage, DispatchMessageW, HWND_MESSAGE, MSG, WM_CLOSE,
+        WM_DESTROY, WNDCLASSW,
+    };
+
+    thread_local! {
+        static TAB_SWITCH_CB: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    unsafe extern "system" fn settings_ipc_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_IPC_SWITCH_SETTINGS_PLUGINS => {
+                TAB_SWITCH_CB.with(|c| {
+                    if let Some(cb) = c.borrow().as_ref() {
+                        cb();
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                TAB_SWITCH_CB.with(|c| {
+                    *c.borrow_mut() = None;
+                });
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    let cls_name = settings_ipc_window_class(instance_name);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
+    let handle = std::thread::spawn(move || {
+        let cls: Vec<u16> = cls_name.encode_utf16().chain(std::iter::once(0)).collect();
+        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+        unsafe {
+            let _ = RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(settings_ipc_proc),
+                hInstance: hinst.into(),
+                lpszClassName: PCWSTR(cls.as_ptr()),
+                ..Default::default()
+            });
+        }
+        let Ok(hwnd) = (unsafe {
+            CreateWindowExW(
+                Default::default(),
+                PCWSTR(cls.as_ptr()),
+                PCWSTR(cls.as_ptr()),
+                Default::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                Some(hinst.into()),
+                None,
+            )
+        }) else {
+            let _ = tx.send(0);
+            return;
+        };
+        TAB_SWITCH_CB.with(|c| {
+            *c.borrow_mut() = Some(Box::new(move || {
+                let w_ui = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = w_ui.upgrade() {
+                        w.set_recording_id("".into());
+                        w.set_active_tab(2);
+                    }
+                });
+            }));
+        });
+        let _ = tx.send(hwnd.0 as isize);
+        let mut msg = MSG::default();
+        unsafe {
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let raw = rx.recv().unwrap_or(0);
+    if raw == 0 {
+        let _ = handle.join();
+        None
+    } else {
+        Some((raw, handle))
+    }
+}
+
+#[cfg(windows)]
+fn stop_settings_ipc_listener(listener: Option<(isize, std::thread::JoinHandle<()>)>) {
+    if let Some((raw, handle)) = listener {
+        unsafe {
+            use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+            let _ = PostMessageW(Some(HWND(raw as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        let _ = handle.join();
+    }
+}
+
+#[cfg(not(windows))]
+fn start_settings_ipc_listener(
+    _instance_name: &str,
+    _weak: slint::Weak<SettingsWindow>,
+) -> Option<(isize, std::thread::JoinHandle<()>)> {
+    None
+}
+
+#[cfg(not(windows))]
+fn stop_settings_ipc_listener(_listener: Option<(isize, std::thread::JoinHandle<()>)>) {}
 
 pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke_test: bool) -> i32 {
     let pending_path = arg_value(args, "--pending-update").map(PathBuf::from);
@@ -303,15 +440,24 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
         }
     }
 
-    let live_cfg: Arc<Mutex<AppConfig>> = Arc::new(Mutex::new(cfg.clone()));
-    {
-        let lc = live_cfg.clone();
+    let cancel_all_plugins = {
+        let w_cfg = win.as_weak();
         attach_plugins_tab(
             &win,
             instance_name,
-            Arc::new(move || lc.lock().unwrap_or_else(|e| e.into_inner()).clone()),
-        );
-    }
+            Rc::new(move || {
+                w_cfg
+                    .upgrade()
+                    .map(|w| build_live_network_cfg(&w))
+                    .unwrap_or_else(AppConfig::load)
+            }),
+        )
+    };
+    let ipc_listener = if smoke_test {
+        None
+    } else {
+        start_settings_ipc_listener(instance_name, win.as_weak())
+    };
 
     let hk_state = Arc::new(Mutex::new(cfg.hotkeys.clone()));
 
@@ -397,7 +543,6 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
         let weak = win.as_weak();
         let pu = pending_update.clone();
         let uc = update_checking.clone();
-        let lc = live_cfg.clone();
         let start_check: Rc<dyn Fn()> = Rc::new(move || {
             if uc.swap(true, Ordering::AcqRel) {
                 return;
@@ -407,7 +552,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                 return;
             };
             let cfg_now = build_live_network_cfg(&w);
-            *lc.lock().unwrap_or_else(|e| e.into_inner()) = cfg_now.clone();
+            let cfg_open = cfg_now.clone();
             w.set_update_check_state(1);
             w.set_update_check_msg("正在检查 GitHub 最新版本…".into());
             let w_weak = weak.clone();
@@ -435,7 +580,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                                 format!("发现新版本 v{ver}，点击「立即更新」查看更新日志并升级。")
                                     .into(),
                             );
-                            open_or_focus_update_window(&inst_t, &info);
+                            open_or_focus_update_window(&inst_t, &info, &cfg_open);
                         }
                         Ok(CheckOutcome::UpToDate) => {
                             *pu_t.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -462,15 +607,19 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
         win.on_check_update_clicked(move || {
             let existing = if let Some(w) = weak_click.upgrade() {
                 if w.get_update_check_state() == 3 {
-                    pu_click.lock().unwrap_or_else(|e| e.into_inner()).clone()
+                    pu_click
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                        .map(|info| (info, build_live_network_cfg(&w)))
                 } else {
                     None
                 }
             } else {
                 None
             };
-            if let Some(info) = existing {
-                open_or_focus_update_window(&inst_click, &info);
+            if let Some((info, cfg_now)) = existing {
+                open_or_focus_update_window(&inst_click, &info, &cfg_now);
             } else {
                 sc_check();
             }
@@ -617,7 +766,6 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                 w.set_error_banner(format!("保存配置文件失败：{e}").into());
                 return;
             }
-            *live_cfg.lock().unwrap_or_else(|e| e.into_inner()) = new_cfg;
 
             if let Err(e) = set_auto_start_enabled(want_auto) {
                 w.set_error_banner(format!("开机自启动设置失败：{e}").into());
@@ -631,7 +779,10 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
         });
     }
 
-    run_window(&win, dark, smoke_test)
+    let rc = run_window(&win, dark, smoke_test);
+    cancel_all_plugins();
+    stop_settings_ipc_listener(ipc_listener);
+    rc
 }
 
 #[cfg(test)]

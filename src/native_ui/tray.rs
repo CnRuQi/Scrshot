@@ -141,77 +141,78 @@ impl TrayIcon {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
         }
     }
+}
 
-    pub fn show_context_menu(&self, cfg: &AppConfig) -> Option<usize> {
-        use windows::core::PCWSTR;
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow,
-            TrackPopupMenu, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-            TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+#[cfg(windows)]
+pub fn show_tray_context_menu(hwnd: windows::Win32::Foundation::HWND, cfg: &AppConfig) -> Option<usize> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow,
+        TrackPopupMenu, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    };
+
+    let dark = is_dark_mode(cfg.theme_mode);
+    apply_uxtheme_menu_mode(dark);
+
+    let hk = &cfg.hotkeys;
+    let snip_lbl = if hk.global_snipping.trim().is_empty() {
+        "开始截屏".into()
+    } else {
+        format!("开始截屏 ({})", hk.global_snipping)
+    };
+    let fs_lbl = if hk.global_full_screen.trim().is_empty() {
+        "一键全屏截图".into()
+    } else {
+        format!("一键全屏截图 ({})", hk.global_full_screen)
+    };
+    let pin_lbl = if hk.global_pin.trim().is_empty() {
+        "桌面贴图".into()
+    } else {
+        format!("桌面贴图 ({})", hk.global_pin)
+    };
+
+    unsafe {
+        let Ok(hmenu) = CreatePopupMenu() else {
+            return None;
         };
+        let append = |id: usize, text: &str| {
+            let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+            let _ = AppendMenuW(hmenu, MF_STRING, id, PCWSTR(w.as_ptr()));
+        };
+        append(CMD_SNIP, &snip_lbl);
+        append(CMD_FULLSCREEN, &fs_lbl);
+        append(CMD_PIN, &pin_lbl);
+        let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+        append(CMD_SETTINGS, "设置...");
+        append(CMD_ABOUT, "关于 Scrshot...");
+        let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+        append(CMD_QUIT, "退出 Scrshot");
 
-        let dark = is_dark_mode(cfg.theme_mode);
-        apply_uxtheme_menu_mode(dark);
-
-        let hk = &cfg.hotkeys;
-        let snip_lbl = if hk.global_snipping.trim().is_empty() {
-            "开始截屏".into()
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            hmenu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            Some(0),
+            hwnd,
+            None,
+        );
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            Some(hwnd),
+            windows::Win32::UI::WindowsAndMessaging::WM_NULL,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(0),
+        );
+        let _ = DestroyMenu(hmenu);
+        if cmd.0 > 0 {
+            Some(cmd.0 as usize)
         } else {
-            format!("开始截屏 ({})", hk.global_snipping)
-        };
-        let fs_lbl = if hk.global_full_screen.trim().is_empty() {
-            "一键全屏截图".into()
-        } else {
-            format!("一键全屏截图 ({})", hk.global_full_screen)
-        };
-        let pin_lbl = if hk.global_pin.trim().is_empty() {
-            "桌面贴图".into()
-        } else {
-            format!("桌面贴图 ({})", hk.global_pin)
-        };
-
-        unsafe {
-            let Ok(hmenu) = CreatePopupMenu() else {
-                return None;
-            };
-            let append = |id: usize, text: &str| {
-                let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-                let _ = AppendMenuW(hmenu, MF_STRING, id, PCWSTR(w.as_ptr()));
-            };
-            append(CMD_SNIP, &snip_lbl);
-            append(CMD_FULLSCREEN, &fs_lbl);
-            append(CMD_PIN, &pin_lbl);
-            let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
-            append(CMD_SETTINGS, "设置...");
-            append(CMD_ABOUT, "关于 Scrshot...");
-            let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
-            append(CMD_QUIT, "退出 Scrshot");
-
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let _ = SetForegroundWindow(self.hwnd);
-            let cmd = TrackPopupMenu(
-                hmenu,
-                TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
-                pt.x,
-                pt.y,
-                Some(0),
-                self.hwnd,
-                None,
-            );
-            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                Some(self.hwnd),
-                windows::Win32::UI::WindowsAndMessaging::WM_NULL,
-                windows::Win32::Foundation::WPARAM(0),
-                windows::Win32::Foundation::LPARAM(0),
-            );
-            let _ = DestroyMenu(hmenu);
-            if cmd.0 > 0 {
-                Some(cmd.0 as usize)
-            } else {
-                None
-            }
+            None
         }
     }
 }

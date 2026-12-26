@@ -177,7 +177,12 @@ impl SmartSnapper {
                     visited[idx] = true;
 
                     let mut head = 0usize;
-                    while head < queue.len() && queue.len() < 15_000 {
+                    let mut truncated = false;
+                    while head < queue.len() {
+                        if queue.len() >= 15_000 {
+                            truncated = true;
+                            break;
+                        }
                         let (cx, cy) = queue[head];
                         head += 1;
                         if cx < min_x { min_x = cx; }
@@ -204,7 +209,7 @@ impl SmartSnapper {
 
                     let bw = max_x - min_x + 1;
                     let bh = max_y - min_y + 1;
-                    if bw >= 12 && bh >= 10 && bw < w - 4 && bh < h - 4 {
+                    if !truncated && bw >= 12 && bh >= 10 && bw < w - 4 && bh < h - 4 {
                         let lx = ((min_x * SCALE) as f64 / dpr).round() as i32;
                         let ly = ((min_y * SCALE) as f64 / dpr).round() as i32;
                         let lw = ((bw * SCALE) as f64 / dpr).round() as i32;
@@ -212,9 +217,9 @@ impl SmartSnapper {
                         raw_boxes.push(RectI::new(lx, ly, lw, lh));
                     }
                 }
-                x += 3;
+                x += 4;
             }
-            y += 3;
+            y += 4;
         }
 
         // 4. Deduplicate boxes
@@ -287,5 +292,11 @@ mod tests {
         assert!(snapper.find_candidates_at(0, 0).is_empty());
         snapper.process_bgra(&[0u8; 16], 100, 100, -1.0);
         assert!(snapper.find_candidates_at(10, 10).is_empty());
+
+        // Solid large canvas must NOT generate truncated ghost boxes
+        let solid = vec![200u8; 800 * 600 * 4];
+        snapper.process_bgra(&solid, 800, 600, 1.0);
+        let cands = snapper.find_candidates_at(400, 300);
+        assert_eq!(cands, vec![RectI::new(0, 0, 800, 600)]);
     }
 }

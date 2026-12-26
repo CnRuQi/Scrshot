@@ -7,7 +7,8 @@ use crate::core::ipc::{notify_daemon, WM_IPC_OPEN_PLUGINS};
 use crate::core::ocr::{format_ocr_text, is_rapidocr_ready, recognize_with_engine};
 use crate::core::theme::is_dark_mode;
 use crate::core::translation::{
-    is_offline_translation_ready, language_pairs, translate_offline, translate_online,
+    is_offline_translation_exe_ready, is_offline_translation_ready, language_pairs,
+    translate_offline, translate_online,
 };
 use crate::slint_ui::{
     arg_value, cli_theme_override, open_url_in_browser, rgba_to_slint_image, run_window,
@@ -18,8 +19,32 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+fn set_engine_list(win: &OcrWindow, rapid_ok: bool) {
+    let engines = if rapid_ok {
+        vec![SharedString::from("RapidOCR (离线)"), SharedString::from("Windows 原生")]
+    } else {
+        vec![SharedString::from("Windows 原生"), SharedString::from("RapidOCR (未安装)")]
+    };
+    win.set_engine_names(ModelRc::from(Rc::new(VecModel::from(engines))));
+}
+
+fn apply_trans_badge(w: &OcrWindow, mode_idx: i32, offline_ready: bool) {
+    if mode_idx == 1 {
+        if offline_ready {
+            w.set_trans_badge("本地就绪".into());
+            w.set_trans_badge_ok(true);
+        } else {
+            w.set_trans_badge("未装插件".into());
+            w.set_trans_badge_ok(false);
+        }
+    } else {
+        w.set_trans_badge("国内通道".into());
+        w.set_trans_badge_ok(true);
+    }
+}
 
 fn apply_ocr_result(
     w: &OcrWindow,
@@ -91,12 +116,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     win.global::<Theme>().invoke_sync_palette(dark);
 
     let rapid_ok = is_rapidocr_ready();
-    let engines = if rapid_ok {
-        vec![SharedString::from("RapidOCR (离线)"), SharedString::from("Windows 原生")]
+    let rapid_state = Arc::new(AtomicBool::new(rapid_ok));
+    set_engine_list(&win, rapid_ok);
+    let init_eng = if rapid_ok && cfg.ocr_preferred_engine != "WindowsMedia" {
+        "RapidOCR"
     } else {
-        vec![SharedString::from("Windows 原生"), SharedString::from("RapidOCR (未安装)")]
+        "WindowsMedia"
     };
-    win.set_engine_names(ModelRc::from(Rc::new(VecModel::from(engines))));
+    win.set_engine_index(if rapid_ok && init_eng == "WindowsMedia" { 1 } else { 0 });
 
     let pairs: Vec<SharedString> = language_pairs()
         .iter()
@@ -116,24 +143,36 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         win.set_img_h((*h).max(1) as f32);
     }
 
-    let trans_offline_ready = is_offline_translation_ready();
-    let update_trans_badge = move |w: &OcrWindow, mode_idx: i32| {
-        if mode_idx == 1 {
-            if is_offline_translation_ready() {
-                w.set_trans_badge("本地就绪".into());
-                w.set_trans_badge_ok(true);
-            } else {
-                w.set_trans_badge("未装插件".into());
-                w.set_trans_badge_ok(false);
-            }
-        } else {
-            w.set_trans_badge("国内通道".into());
-            w.set_trans_badge_ok(true);
-        }
-    };
-    let init_trans_idx = if cfg.translation_preferred_mode == "Offline" && trans_offline_ready { 1 } else { 0 };
+    // Fast non-blocking exe check for initial paint; probe Ollama asynchronously below.
+    let exe_trans_ready = is_offline_translation_exe_ready();
+    let trans_offline_state = Arc::new(AtomicBool::new(exe_trans_ready));
+    let user_touched_trans_mode = Arc::new(AtomicBool::new(false));
+    let init_trans_idx = if cfg.translation_preferred_mode == "Offline" && exe_trans_ready { 1 } else { 0 };
     win.set_trans_mode_index(init_trans_idx);
-    update_trans_badge(&win, init_trans_idx);
+    apply_trans_badge(&win, init_trans_idx, exe_trans_ready);
+
+    if !smoke_test && !exe_trans_ready {
+        let w_probe = win.as_weak();
+        let trans_st = trans_offline_state.clone();
+        let touched = user_touched_trans_mode.clone();
+        let prefer_offline = cfg.translation_preferred_mode == "Offline";
+        std::thread::spawn(move || {
+            let ready = is_offline_translation_ready();
+            if !ready {
+                return;
+            }
+            trans_st.store(true, Ordering::Release);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(w) = w_probe.upgrade() {
+                    if prefer_offline && !touched.load(Ordering::Acquire) {
+                        w.set_trans_mode_index(1);
+                    }
+                    let cur_mode = w.get_trans_mode_index().max(0);
+                    apply_trans_badge(&w, cur_mode, true);
+                }
+            });
+        });
+    }
 
     let cache: Arc<Mutex<HashMap<String, OcrResult>>> = Arc::new(Mutex::new(HashMap::new()));
     let current_raw: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
@@ -191,11 +230,6 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     };
 
     if !smoke_test && img_data.is_some() {
-        let init_eng = if rapid_ok && cfg.ocr_preferred_engine != "WindowsMedia" {
-            "RapidOCR"
-        } else {
-            "WindowsMedia"
-        };
         launch_ocr(win.as_weak(), init_eng.to_string(), false);
     } else if smoke_test {
         win.set_is_ocr_loading(false);
@@ -210,10 +244,27 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let weak = win.as_weak();
         let inst = instance_name.to_string();
         let launch_c = launch_ocr.clone();
+        let rapid_c = rapid_state.clone();
         win.on_engine_changed(move |idx| {
+            let now_ready = is_rapidocr_ready();
+            let prev_ready = rapid_c.swap(now_ready, Ordering::AcqRel);
+            if prev_ready != now_ready {
+                if let Some(w) = weak.upgrade() {
+                    set_engine_list(&w, now_ready);
+                }
+            }
             let safe_idx = idx.max(0);
-            let key = if rapid_ok {
-                if safe_idx == 0 { "RapidOCR" } else { "WindowsMedia" }
+            let key = if now_ready {
+                if !prev_ready {
+                    if let Some(w) = weak.upgrade() {
+                        w.set_engine_index(0);
+                    }
+                    "RapidOCR"
+                } else if safe_idx == 0 {
+                    "RapidOCR"
+                } else {
+                    "WindowsMedia"
+                }
             } else if safe_idx == 0 {
                 "WindowsMedia"
             } else {
@@ -233,10 +284,17 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     {
         let weak = win.as_weak();
         let launch_c = launch_ocr.clone();
+        let rapid_c = rapid_state.clone();
         win.on_retry_ocr_clicked(move || {
             let Some(w) = weak.upgrade() else { return };
+            let now_ready = is_rapidocr_ready();
+            let prev_ready = rapid_c.swap(now_ready, Ordering::AcqRel);
+            if prev_ready != now_ready {
+                set_engine_list(&w, now_ready);
+                w.set_engine_index(0);
+            }
             let safe_idx = w.get_engine_index().max(0);
-            let key = if rapid_ok {
+            let key = if now_ready {
                 if safe_idx == 0 { "RapidOCR" } else { "WindowsMedia" }
             } else {
                 "WindowsMedia"
@@ -265,13 +323,33 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     {
         let weak = win.as_weak();
+        let trans_st = trans_offline_state.clone();
+        let touched = user_touched_trans_mode.clone();
         win.on_trans_mode_changed(move |idx| {
+            touched.store(true, Ordering::Release);
             let safe_idx = idx.max(0);
             let mut c = AppConfig::load();
             c.translation_preferred_mode = if safe_idx == 1 { "Offline".into() } else { "Online".into() };
             let _ = c.save();
+            let exe_ok = is_offline_translation_exe_ready();
+            let cached_ok = exe_ok || trans_st.load(Ordering::Acquire);
             if let Some(w) = weak.upgrade() {
-                update_trans_badge(&w, safe_idx);
+                apply_trans_badge(&w, safe_idx, cached_ok);
+            }
+            if safe_idx == 1 && !exe_ok {
+                let w_probe = weak.clone();
+                let trans_t = trans_st.clone();
+                std::thread::spawn(move || {
+                    let ready = is_offline_translation_ready();
+                    trans_t.store(ready, Ordering::Release);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(w) = w_probe.upgrade() {
+                            if w.get_trans_mode_index().max(0) == 1 {
+                                apply_trans_badge(&w, 1, ready);
+                            }
+                        }
+                    });
+                });
             }
         });
     }

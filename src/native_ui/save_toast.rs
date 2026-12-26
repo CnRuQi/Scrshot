@@ -689,41 +689,61 @@ mod win {
             }
             WM_MOUSEMOVE => {
                 if !ptr.is_null() {
-                    let state = &mut *ptr;
-                    if state.target_path.is_some() {
-                        let mut changed = false;
-                        if !state.hovered {
-                            state.hovered = true;
-                            changed = true;
-                            let mut tme = TRACKMOUSEEVENT {
-                                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                                dwFlags: TME_LEAVE,
-                                hwndTrack: hwnd,
-                                dwHoverTime: 0,
-                            };
-                            let _ = TrackMouseEvent(&mut tme);
+                    let (should_track, redraw_alpha) = {
+                        let state = &mut *ptr;
+                        if state.target_path.is_some() {
+                            let mut track = false;
+                            let mut changed = false;
+                            if !state.hovered {
+                                state.hovered = true;
+                                track = true;
+                                changed = true;
+                            }
+                            if state.phase == ToastPhase::FadeOut {
+                                state.phase = ToastPhase::Hold;
+                                state.hold_ms = HOLD_RESUME_MS;
+                                state.alpha = 255;
+                                changed = true;
+                            }
+                            if changed {
+                                state.redraw();
+                            }
+                            (track, if changed { Some(state.alpha) } else { None })
+                        } else {
+                            (false, None)
                         }
-                        if state.phase == ToastPhase::FadeOut {
-                            state.phase = ToastPhase::Hold;
-                            state.hold_ms = HOLD_RESUME_MS;
-                            state.alpha = 255;
-                            changed = true;
-                        }
-                        if changed {
-                            state.redraw();
-                            state.update_layered(hwnd, state.alpha);
-                        }
+                    };
+                    if should_track {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        let _ = TrackMouseEvent(&mut tme);
+                    }
+                    if let Some(alpha) = redraw_alpha {
+                        let state = &*ptr;
+                        state.update_layered(hwnd, alpha);
                     }
                 }
                 return LRESULT(0);
             }
             WM_MOUSELEAVE => {
                 if !ptr.is_null() {
-                    let state = &mut *ptr;
-                    if state.hovered {
-                        state.hovered = false;
-                        state.redraw();
-                        state.update_layered(hwnd, state.alpha);
+                    let alpha_opt = {
+                        let state = &mut *ptr;
+                        if state.hovered {
+                            state.hovered = false;
+                            state.redraw();
+                            Some(state.alpha)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(alpha) = alpha_opt {
+                        let state = &*ptr;
+                        state.update_layered(hwnd, alpha);
                     }
                 }
                 return LRESULT(0);
@@ -760,7 +780,7 @@ mod win {
                     return LRESULT(0);
                 }
                 let mut should_destroy = false;
-                {
+                let alpha_to_apply = {
                     let state = &mut *ptr;
                     match state.phase {
                         ToastPhase::FadeIn => {
@@ -768,11 +788,11 @@ mod win {
                             let alpha = ((state.step as f32 / FADE_IN_STEPS as f32) * 255.0)
                                 .clamp(0.0, 255.0) as u8;
                             state.alpha = alpha;
-                            state.update_layered(hwnd, alpha);
                             if state.step >= FADE_IN_STEPS {
                                 state.phase = ToastPhase::Hold;
                                 state.hold_ms = 0;
                             }
+                            Some(alpha)
                         }
                         ToastPhase::Hold => {
                             if !state.hovered {
@@ -782,22 +802,28 @@ mod win {
                                     state.step = FADE_OUT_STEPS;
                                 }
                             }
+                            None
                         }
                         ToastPhase::FadeOut => {
                             if state.step == 0 {
                                 should_destroy = true;
+                                None
                             } else {
                                 state.step -= 1;
                                 let alpha = ((state.step as f32 / FADE_OUT_STEPS as f32) * 255.0)
                                     .clamp(0.0, 255.0) as u8;
                                 state.alpha = alpha;
-                                state.update_layered(hwnd, alpha);
                                 if state.step == 0 {
                                     should_destroy = true;
                                 }
+                                Some(alpha)
                             }
                         }
                     }
+                };
+                if let Some(alpha) = alpha_to_apply {
+                    let state = &*ptr;
+                    state.update_layered(hwnd, alpha);
                 }
                 if should_destroy {
                     let _ = KillTimer(Some(hwnd), TIMER_ID);
@@ -979,7 +1005,7 @@ mod win {
         }
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

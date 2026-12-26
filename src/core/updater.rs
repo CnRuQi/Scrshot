@@ -388,7 +388,14 @@ where
         return Err("未找到有效的更新包下载地址".into());
     }
     let safe_ver = sanitize_filename_token(&info.version, "latest");
-    let zip_path = temp_dir().join(format!("scrshot_update_{safe_ver}_{}.zip", std::process::id()));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let zip_path = temp_dir().join(format!(
+        "scrshot_update_{safe_ver}_{}_{stamp}.zip",
+        std::process::id()
+    ));
     let _ = fs::remove_file(&zip_path);
 
     let agent = build_ureq_agent(cfg, 60);
@@ -454,14 +461,24 @@ where
 }
 
 pub fn check_install_dir_writable() -> bool {
-    let probe = exe_dir().join(".scrshot_write_test.tmp");
-    match fs::write(&probe, b"ok") {
-        Ok(()) => {
-            let _ = fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
+    crate::core::paths::dir_writable(&exe_dir())
+}
+
+pub(crate) fn format_updater_cmd_raw_arg(
+    bat_path: &Path,
+    parent_pid: u32,
+    zip_path: &Path,
+    app_dir: &Path,
+    extract_dir: &Path,
+) -> String {
+    format!(
+        "/c \"\"{}\" {} \"{}\" \"{}\" \"{}\"\"",
+        bat_path.display(),
+        parent_pid,
+        zip_path.display(),
+        app_dir.display(),
+        extract_dir.display()
+    )
 }
 
 pub(crate) fn generate_updater_batch_script() -> &'static str {
@@ -546,13 +563,12 @@ pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32, force_eleva
             use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW};
             use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-            let params = format!(
-                "/c \"\"{}\" {} \"{}\" \"{}\" \"{}\"\"",
-                bat_path.display(),
+            let params = format_updater_cmd_raw_arg(
+                &bat_path,
                 parent_pid,
-                zip_path.display(),
-                app_dir.display(),
-                extract_dir.display()
+                zip_path,
+                &app_dir,
+                &extract_dir,
             );
             let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
             let file_w: Vec<u16> = "cmd.exe\0".encode_utf16().collect();
@@ -580,17 +596,23 @@ pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32, force_eleva
         }
     }
 
+    let params = format_updater_cmd_raw_arg(&bat_path, parent_pid, zip_path, &app_dir, &extract_dir);
     let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.arg("/c")
-        .arg(&bat_path)
-        .arg(parent_pid.to_string())
-        .arg(zip_path)
-        .arg(&app_dir)
-        .arg(&extract_dir);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        cmd.raw_arg(&params);
         cmd.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = params;
+        cmd.arg("/c")
+            .arg(&bat_path)
+            .arg(parent_pid.to_string())
+            .arg(zip_path)
+            .arg(&app_dir)
+            .arg(&extract_dir);
     }
     cmd.spawn().map_err(|e| {
         let _ = fs::remove_file(&bat_path);
@@ -697,6 +719,21 @@ mod tests {
         assert!(bat.contains("GEQ 8"));
         assert!(bat.contains("copy /Y"));
         assert!(!bat.to_ascii_lowercase().contains("taskkill /im"));
+    }
+
+    #[test]
+    fn test_format_updater_cmd_raw_arg() {
+        let raw = format_updater_cmd_raw_arg(
+            Path::new(r"C:\Temp Dir\updater.bat"),
+            4321,
+            Path::new(r"C:\Temp Dir\scrshot update.zip"),
+            Path::new(r"D:\My Apps\Scrshot"),
+            Path::new(r"C:\Temp Dir\unpack dir"),
+        );
+        assert_eq!(
+            raw,
+            r#"/c ""C:\Temp Dir\updater.bat" 4321 "C:\Temp Dir\scrshot update.zip" "D:\My Apps\Scrshot" "C:\Temp Dir\unpack dir"""#
+        );
     }
 
     #[test]

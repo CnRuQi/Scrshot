@@ -24,26 +24,6 @@ pub fn svg_bytes(name: &str) -> Option<&'static [u8]> {
         "tool_stroke_thin" => include_bytes!("../../resources/icons/toolbar/tool_stroke_thin.svg"),
         "tool_stroke_medium" => include_bytes!("../../resources/icons/toolbar/tool_stroke_medium.svg"),
         "tool_stroke_thick" => include_bytes!("../../resources/icons/toolbar/tool_stroke_thick.svg"),
-        "ui_check" => include_bytes!("../../resources/icons/ui/ui_check.svg"),
-        "ui_copy" => include_bytes!("../../resources/icons/ui/ui_copy.svg"),
-        "ui_download" => include_bytes!("../../resources/icons/ui/ui_download.svg"),
-        "ui_folder" => include_bytes!("../../resources/icons/ui/ui_folder.svg"),
-        "ui_fullscreen" => include_bytes!("../../resources/icons/ui/ui_fullscreen.svg"),
-        "ui_globe" => include_bytes!("../../resources/icons/ui/ui_globe.svg"),
-        "ui_info" => include_bytes!("../../resources/icons/ui/ui_info.svg"),
-        "ui_keyboard" => include_bytes!("../../resources/icons/ui/ui_keyboard.svg"),
-        "ui_plugin" => include_bytes!("../../resources/icons/ui/ui_plugin.svg"),
-        "ui_quit" => include_bytes!("../../resources/icons/ui/ui_quit.svg"),
-        "ui_settings" => include_bytes!("../../resources/icons/ui/ui_settings.svg"),
-        "ui_snap" => include_bytes!("../../resources/icons/ui/ui_snap.svg"),
-        "ui_snip" => include_bytes!("../../resources/icons/ui/ui_snip.svg"),
-        "ui_spark" => include_bytes!("../../resources/icons/ui/ui_spark.svg"),
-        "ui_startup" => include_bytes!("../../resources/icons/ui/ui_startup.svg"),
-        "ui_stop" => include_bytes!("../../resources/icons/ui/ui_stop.svg"),
-        "ui_theme" => include_bytes!("../../resources/icons/ui/ui_theme.svg"),
-        "ui_tip" => include_bytes!("../../resources/icons/ui/ui_tip.svg"),
-        "ui_trash" => include_bytes!("../../resources/icons/ui/ui_trash.svg"),
-        "ui_update" => include_bytes!("../../resources/icons/ui/ui_update.svg"),
         _ => return None,
     })
 }
@@ -72,21 +52,9 @@ pub fn render_svg_rgba(name: &str, size_px: u32, rgb: u32) -> Option<Pixmap> {
     Some(pixmap)
 }
 
-/// Premultiplied RGBA -> premultiplied BGRA (for Direct2D & GDI 32bpp DIBs).
-pub fn premul_rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(rgba.len());
-    for px in rgba.as_chunks::<4>().0 {
-        out.push(px[2]);
-        out.push(px[1]);
-        out.push(px[0]);
-        out.push(px[3]);
-    }
-    out
-}
-
 pub fn render_svg_bgra(name: &str, size_px: u32, rgb: u32) -> Option<Vec<u8>> {
     let pm = render_svg_rgba(name, size_px, rgb)?;
-    Some(premul_rgba_to_bgra(pm.data()))
+    Some(crate::core::image_exporter::rgba_to_bgra(pm.data()))
 }
 
 pub fn app_icon_rgba(size_px: u32) -> Vec<u8> {
@@ -169,7 +137,8 @@ pub fn create_tray_hicon(with_badge: bool) -> windows::Win32::UI::WindowsAndMess
             return windows::Win32::UI::WindowsAndMessaging::HICON::default();
         }
         std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits.cast::<u8>(), expected);
-        let mask_bm = CreateBitmap(s as i32, s as i32, 1, 1, None);
+        let mask_bits = [0u8; 32 * 4];
+        let mask_bm = CreateBitmap(s as i32, s as i32, 1, 1, Some(mask_bits.as_ptr().cast()));
         if mask_bm.is_invalid() {
             let _ = DeleteObject(color_bm.into());
             return windows::Win32::UI::WindowsAndMessaging::HICON::default();

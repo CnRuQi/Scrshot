@@ -47,7 +47,6 @@ def find_cargo() -> Path | None:
         return Path(which_cargo)
     candidates = [
         Path(os.environ.get("CARGO_HOME", "")) / "bin" / "cargo.exe",
-        Path(r"D:\Dev-Tool\cargo\bin\cargo.exe"),
         Path.home() / ".cargo" / "bin" / "cargo.exe",
     ]
     for cand in candidates:
@@ -130,7 +129,7 @@ def main() -> int:
         print(f"\n[ERROR] 未找到 Release 主程序: {release_exe}", file=sys.stderr)
         return 1
 
-    # 2. 准备部署目录 dist/scrshot（纯静态单文件，无需 Qt6/windeployqt/MSVC CRT）
+    # 2. 准备部署目录 dist/scrshot（纯静态单文件：所有图标资源已内嵌，仅保留空 plugins/ 目录）
     print("\n>>> [2/4] 正在准备部署目录 dist/scrshot ...")
     if dist_scrshot.exists():
         shutil.rmtree(dist_scrshot)
@@ -141,23 +140,17 @@ def main() -> int:
     exe_mb = dst_exe.stat().st_size / (1024 * 1024)
     print(f"  [OK] 已复制主程序: {dst_exe} ({exe_mb:.2f} MB)")
 
-    res_src = root_dir / "resources"
-    if res_src.is_dir():
-        shutil.copytree(res_src, dist_scrshot / "resources", dirs_exist_ok=True)
-        print("  [OK] 已复制 resources/")
-
     plugins_src = root_dir / "plugins"
     plugins_dst = dist_scrshot / "plugins"
     plugins_dst.mkdir(parents=True, exist_ok=True)
-    if plugins_src.is_dir():
-        ignore_fn = (
-            shutil.ignore_patterns("__pycache__", "*.pyc")
-            if args.include_models
-            else shutil.ignore_patterns("*.onnx", "models", "__pycache__", "*.pyc")
+    if args.include_models and plugins_src.is_dir():
+        ignore_fn = shutil.ignore_patterns(
+            "*.cpp", "*.c", "*.h", "*.hpp", "*.py", "*.md", "__pycache__", "*.pyc", "CMakeLists.txt"
         )
         shutil.copytree(plugins_src, plugins_dst, dirs_exist_ok=True, ignore=ignore_fn)
-        mode_desc = "包含本地离线模型" if args.include_models else "已排除 *.onnx 与 models"
-        print(f"  [OK] 已复制 plugins/ ({mode_desc})")
+        print("  [OK] 已复制 plugins/ 运行时与离线模型（已排除源码与文档）")
+    else:
+        print("  [OK] 已创建空 plugins/ 目录（主程序资源已内嵌，不打包源码/资源散文件）")
 
     # 3. 清理任何运行期残留目录/文件
     print("\n>>> [3/4] 正在清理运行期残留...")

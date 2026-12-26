@@ -9,30 +9,7 @@ use slint::ComponentHandle;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// RAII guard that removes a temporary handoff file when dropped (even on early return).
-pub struct TempFileGuard(Option<PathBuf>);
-
-impl TempFileGuard {
-    pub fn new(path: Option<PathBuf>) -> Self {
-        Self(path)
-    }
-
-    pub fn cleanup_now(&mut self) {
-        if let Some(p) = self.0.take() {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-
-    pub fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        self.cleanup_now();
-    }
-}
+pub use crate::core::paths::TempFileGuard;
 
 #[cfg(windows)]
 pub fn apply_window_theme<T: ComponentHandle>(win: &T, dark: bool) {

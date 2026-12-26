@@ -10,11 +10,11 @@ export struct PluginRow {
     status-code: int, // 0=not installed, 1=downloading, 2=extracting, 3=installed, 4=failed
     status-message: string,
     progress: float,
-    icon-kind: int, // 0=ocr, 1=trans, 2=formula, 3=gif
+    icon-kind: int, // 0=ocr, 1=trans, 2=formula
 }
 
 export component PluginsPanel inherits VerticalLayout {
-    property <[string]> category-labels: ["全部", "文字识别", "离线翻译", "公式识别", "录屏扩展"];
+    property <[string]> category-labels: ["全部", "文字识别", "离线翻译", "公式识别"];
 
     in property <[PluginRow]> plugins: [];
     in-out property <string> search-text: "";
@@ -83,7 +83,7 @@ export component PluginsPanel inherits VerticalLayout {
     HorizontalLayout {
         alignment: start;
         MSegmentedTabs {
-            width: 440px;
+            width: 356px;
             item-min-width: 82px;
             labels: root.category-labels;
             current-index <=> root.category-index;
@@ -91,7 +91,6 @@ export component PluginsPanel inherits VerticalLayout {
                 root.selected-category = idx == 1 ? "文字识别"
                     : idx == 2 ? "离线翻译"
                     : idx == 3 ? "公式识别"
-                    : idx == 4 ? "录屏扩展"
                     : "全部";
                 root.filter-changed(root.search-text, root.selected-category);
             }
@@ -209,13 +208,7 @@ export component PluginsPanel inherits VerticalLayout {
                                 size: 42px;
                                 icon-size: 20px;
                             }
-                            if p.icon-kind == 3: MIconBadge {
-                                icon: @image-url("../resources/icons/toolbar/tool_gif.svg");
-                                accent: true;
-                                size: 42px;
-                                icon-size: 20px;
-                            }
-                            if p.icon-kind != 1 && p.icon-kind != 2 && p.icon-kind != 3: MIconBadge {
+                            if p.icon-kind != 1 && p.icon-kind != 2: MIconBadge {
                                 icon: @image-url("../resources/icons/toolbar/tool_ocr.svg");
                                 accent: true;
                                 size: 42px;

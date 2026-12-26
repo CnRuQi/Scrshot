@@ -45,6 +45,7 @@ pub enum Annotation {
     },
     SingleCharEdit {
         logical_box: RectI,
+        patch_rect: RectI,
         patch_bgra: Vec<u8>,
         patch_w: usize,
         patch_h: usize,
@@ -316,7 +317,7 @@ pub unsafe fn draw_single_annotation_d2d(
 ) {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Direct2D::Common::{
-        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED,
+        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_FIGURE_BEGIN_FILLED,
         D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
     };
     use windows_numerics::Vector2;
@@ -344,7 +345,6 @@ pub unsafe fn draw_single_annotation_d2d(
         ..Default::default()
     };
     let round_style = factory.CreateStrokeStyle(&stroke_props, None).ok();
-    let _ = D2D1_BEZIER_SEGMENT::default();
 
     match item {
         Annotation::Rect { rect, color, width } => {
@@ -482,10 +482,11 @@ pub unsafe fn draw_single_annotation_d2d(
                 rt.DrawText(&txt_w, &fmt, &dst, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
             }
         }
-        Annotation::SingleCharEdit { logical_box, patch_bgra, patch_w, patch_h, replacement, color, font_size, font_family, bold } => {
+        Annotation::SingleCharEdit { logical_box, patch_rect, patch_bgra, patch_w, patch_h, replacement, color, font_size, font_family, bold } => {
             let n = logical_box.normalized();
+            let pr = patch_rect.normalized();
             if let Some(expected) = patch_w.checked_mul(*patch_h).and_then(|v| v.checked_mul(4)) {
-                if !n.is_empty() && *patch_w > 0 && *patch_h > 0 && patch_bgra.len() >= expected {
+                if !pr.is_empty() && *patch_w > 0 && *patch_h > 0 && patch_bgra.len() >= expected {
                     let props = D2D1_BITMAP_PROPERTIES {
                         pixelFormat: D2D1_PIXEL_FORMAT {
                             format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -497,10 +498,10 @@ pub unsafe fn draw_single_annotation_d2d(
                     let size = D2D_SIZE_U { width: *patch_w as u32, height: *patch_h as u32 };
                     if let Ok(bmp) = rt.CreateBitmap(size, Some(patch_bgra.as_ptr().cast()), (*patch_w * 4) as u32, &props) {
                         let dst = D2D_RECT_F {
-                            left: n.x as f32 + ox,
-                            top: n.y as f32 + oy,
-                            right: n.right() as f32 + ox,
-                            bottom: n.bottom() as f32 + oy,
+                            left: pr.x as f32 + ox,
+                            top: pr.y as f32 + oy,
+                            right: pr.right() as f32 + ox,
+                            bottom: pr.bottom() as f32 + oy,
                         };
                         rt.DrawBitmap(&bmp, Some(&dst), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                     }

@@ -1,5 +1,9 @@
+use crate::core::config::AppConfig;
 use crate::core::image_exporter::save_multi_frame_gif;
-use crate::core::save_path::save_with_policy;
+use crate::core::save_path::{
+    build_base_dir, build_unique_save_path, is_auto_save_enabled, pick_save_file_dialog,
+    remember_saved_path,
+};
 use crate::core::screen_capturer::{capture_rect_physical, monitor_at_rect, trim_working_set};
 use crate::core::smart_snapper::RectI;
 use crate::core::theme::{current_is_dark, palette_for};
@@ -9,6 +13,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 const TIMER_GIF: usize = 2;
+const HK_ESC: i32 = 9102;
 const MAX_FRAMES: usize = 500;
 const MAX_GIF_BYTES: usize = 256 * 1024 * 1024;
 const SHADOW_M: i32 = 8;
@@ -30,6 +35,7 @@ struct GifSession {
     frame_w: usize,
     frame_h: usize,
     scale: f32,
+    dark: bool,
 }
 
 static GIF_STATE: Mutex<Option<GifSession>> = Mutex::new(None);
@@ -38,6 +44,7 @@ static GIF_STATE: Mutex<Option<GifSession>> = Mutex::new(None);
 pub fn start_gif_recorder(capture_rect: RectI) {
     use windows::core::PCWSTR;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, HOT_KEY_MODIFIERS};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, LoadCursorW, RegisterClassW, SetWindowDisplayAffinity, ShowWindow,
         IDC_ARROW, SW_SHOWNOACTIVATE, WINDOW_DISPLAY_AFFINITY, WNDCLASSW, WS_EX_LAYERED,
@@ -53,6 +60,7 @@ pub fn start_gif_recorder(capture_rect: RectI) {
     let mon = monitor_at_rect(norm);
     let scale = mon.as_ref().map_or(1.0, |m| m.scale()) as f32;
     let work = mon.map(|m| m.work_rect).unwrap_or(RectI::new(0, 0, 1920, 1080));
+    let dark = current_is_dark();
 
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let out_cls: Vec<u16> = "ScrshotGifOutline\0".encode_utf16().collect();
@@ -94,6 +102,7 @@ pub fn start_gif_recorder(capture_rect: RectI) {
     unsafe {
         let _ = SetWindowDisplayAffinity(outline_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
         let _ = SetWindowDisplayAffinity(bar_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
+        let _ = RegisterHotKey(Some(bar_hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
     }
 
     let cancel_w = (54.0 * scale).round() as i32;
@@ -122,10 +131,11 @@ pub fn start_gif_recorder(capture_rect: RectI) {
             frame_w: 0,
             frame_h: 0,
             scale,
+            dark,
         });
     }
 
-    render_gif_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4, false);
+    render_gif_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4, false, dark);
     render_gif_bar(bar_hwnd, bx, by);
     unsafe {
         let _ = ShowWindow(outline_hwnd, SW_SHOWNOACTIVATE);
@@ -139,9 +149,12 @@ pub fn stop_gif_recorder() {
     if let Some(s) = taken {
         unsafe {
             use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
             use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, KillTimer};
-            let _ = KillTimer(Some(HWND(s.bar_hwnd as _)), TIMER_GIF);
-            let _ = DestroyWindow(HWND(s.bar_hwnd as _));
+            let bh = HWND(s.bar_hwnd as _);
+            let _ = UnregisterHotKey(Some(bh), HK_ESC);
+            let _ = KillTimer(Some(bh), TIMER_GIF);
+            let _ = DestroyWindow(bh);
             let _ = DestroyWindow(HWND(s.outline_hwnd as _));
         }
         trim_working_set();
@@ -149,7 +162,7 @@ pub fn stop_gif_recorder() {
 }
 
 #[cfg(windows)]
-fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32, recording: bool) {
+fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32, recording: bool, dark: bool) {
     use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
@@ -163,9 +176,12 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
     let Some(buf_len) = (w as usize).checked_mul(h as usize).and_then(|v| v.checked_mul(4)) else {
         return;
     };
-    let pal = palette_for(current_is_dark());
+    let pal = palette_for(dark);
     let color = if recording { pal.danger } else { pal.warning };
-    let (cr, cg, cb) = (((color >> 16) & 0xFF) as u8, ((color >> 8) & 0xFF) as u8, (color & 0xFF) as u8);
+    let a = 235u16;
+    let cr = ((((color >> 16) & 0xFF) as u16 * a + 127) / 255) as u8;
+    let cg = ((((color >> 8) & 0xFF) as u16 * a + 127) / 255) as u8;
+    let cb = (((color & 0xFF) as u16 * a + 127) / 255) as u8;
     let mut buf = vec![0u8; buf_len];
     for py in 0..h as usize {
         for px in 0..w as usize {
@@ -177,7 +193,7 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
                 buf[i] = cb;
                 buf[i + 1] = cg;
                 buf[i + 2] = cr;
-                buf[i + 3] = 235;
+                buf[i + 3] = a as u8;
             }
         }
     }
@@ -232,13 +248,12 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
         let g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(s) = g.as_ref() else { return };
         let secs = s.started_at.map_or(0, |t| t.elapsed().as_secs());
-        (s.bar_w, s.bar_h, s.action_rect, s.cancel_rect, s.hover_btn, s.pressed_btn, s.recording, secs, s.frames.len(), s.capture_rect, s.scale)
+        (s.bar_w, s.bar_h, s.action_rect, s.cancel_rect, s.hover_btn, s.pressed_btn, s.recording, secs, s.frames.len(), s.capture_rect, s.scale, s.dark)
     };
-    let (w, h, ar, cr, hover, pressed, rec, secs, nf, cap_r, sc) = info;
+    let (w, h, ar, cr, hover, pressed, rec, secs, nf, cap_r, sc, dark) = info;
     if w <= 0 || h <= 0 {
         return;
     }
-    let dark = current_is_dark();
     let pal = palette_for(dark);
 
     unsafe {
@@ -261,7 +276,6 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             let pr = D2D_RECT_F { left: SHADOW_M as f32, top: SHADOW_M as f32, right: (w - SHADOW_M) as f32, bottom: (h - SHADOW_M) as f32 };
                             let rad = (18.0 * sc).min((pr.bottom - pr.top) * 0.5);
                             let btn_rad = (11.0 * sc).min((ar.h as f32) * 0.5);
-                            // Soft layered shadow
                             for r in (1..=3).rev() {
                                 let ratio = 1.0 - (r as f32 / 4.0);
                                 let a = (if dark { 0.14 } else { 0.08 }) * ratio;
@@ -270,7 +284,7 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
                                 }
                             }
-                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None)) {
+                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.9), None)) {
                                 let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
                                 rt.FillRoundedRectangle(&rr, &bg);
                                 rt.DrawRoundedRectangle(&rr, &bd, 1.0, None);
@@ -314,7 +328,7 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             let cancel_bg = if pressed == 2 && hover == 2 { pal.control_pressed } else if hover == 2 { pal.control_hover } else { pal.control };
                             if let (Ok(cb), Ok(cbd), Ok(tb)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(cancel_bg, 1.0), None),
-                                rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
+                                rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
                             ) {
                                 let br = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
@@ -355,9 +369,12 @@ fn finalize_and_save_gif() {
     let Some(s) = taken else { return };
     unsafe {
         use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
         use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, KillTimer};
-        let _ = KillTimer(Some(HWND(s.bar_hwnd as _)), TIMER_GIF);
-        let _ = DestroyWindow(HWND(s.bar_hwnd as _));
+        let bh = HWND(s.bar_hwnd as _);
+        let _ = UnregisterHotKey(Some(bh), HK_ESC);
+        let _ = KillTimer(Some(bh), TIMER_GIF);
+        let _ = DestroyWindow(bh);
         let _ = DestroyWindow(HWND(s.outline_hwnd as _));
     }
     if s.frames.is_empty()
@@ -369,24 +386,53 @@ fn finalize_and_save_gif() {
         trim_working_set();
         return;
     }
+
     let default_name = format!("Scrshot_Record_{}.gif", Local::now().format("%Y%m%d_%H%M%S"));
-    let count = s.frames.len();
-    let res = save_with_policy(
-        &default_name,
-        "保存 GIF 动图",
-        &[("GIF 动画图像 (*.gif)", "*.gif")],
-        "gif",
-        |p| save_multi_frame_gif(&s.frames, s.frame_w as u16, s.frame_h as u16, 10, p),
-    );
-    if res.saved {
-        if res.auto_saved {
-            show_save_toast("已自动保存 GIF 动图", &res.file_path);
-        } else {
-            show_save_toast(&format!("GIF 录屏完成（共 {count} 帧）"), &res.file_path);
+    let cfg = AppConfig::load();
+    let (target_path, auto_saved) = if is_auto_save_enabled(&cfg) {
+        (Some(build_unique_save_path(&cfg, &default_name)), true)
+    } else {
+        let initial_dir = build_base_dir(&cfg);
+        (
+            pick_save_file_dialog(
+                "保存 GIF 动图",
+                &initial_dir,
+                &default_name,
+                &[("GIF 动画图像 (*.gif)", "*.gif")],
+                "gif",
+                None,
+            ),
+            false,
+        )
+    };
+    let Some(path) = target_path else {
+        trim_working_set();
+        return;
+    };
+
+    let frames = s.frames;
+    let fw = s.frame_w as u16;
+    let fh = s.frame_h as u16;
+    let count = frames.len();
+    show_save_toast("正在编码保存 GIF", &format!("共 {count} 帧，完成后自动提示"));
+    std::thread::spawn(move || {
+        match save_multi_frame_gif(&frames, fw, fh, 10, &path) {
+            Ok(()) => {
+                remember_saved_path(&path);
+                let title = if auto_saved {
+                    "已自动保存 GIF 动图".to_string()
+                } else {
+                    format!("GIF 录屏完成（共 {count} 帧）")
+                };
+                show_save_toast(&title, &path.to_string_lossy());
+            }
+            Err(err) => {
+                show_save_toast("GIF 导出失败", &err);
+            }
         }
-    }
-    drop(s);
-    trim_working_set();
+        drop(frames);
+        trim_working_set();
+    });
 }
 
 #[cfg(windows)]
@@ -410,11 +456,11 @@ unsafe extern "system" fn gif_bar_proc(
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey, TME_LEAVE, TRACKMOUSEEVENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DefWindowProcW, GetCursorPos, GetWindowRect, LoadCursorW, SetCursor, SetTimer, IDC_ARROW,
-        IDC_HAND, WM_CAPTURECHANGED, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        IDC_HAND, WM_CAPTURECHANGED, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP,
         WM_MOUSEMOVE, WM_SETCURSOR, WM_TIMER,
     };
 
@@ -435,12 +481,9 @@ unsafe extern "system" fn gif_bar_proc(
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
-        WM_KEYDOWN => {
-            if wparam.0 == 0x1B {
-                stop_gif_recorder();
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+        WM_HOTKEY if wparam.0 as i32 == HK_ESC => {
+            stop_gif_recorder();
+            LRESULT(0)
         }
         WM_CAPTURECHANGED => {
             let changed = {
@@ -457,6 +500,7 @@ unsafe extern "system" fn gif_bar_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            let _ = UnregisterHotKey(Some(hwnd), HK_ESC);
             let taken = {
                 let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if g.as_ref().is_some_and(|s| s.bar_hwnd == hwnd.0 as isize) {
@@ -493,11 +537,9 @@ unsafe extern "system" fn gif_bar_proc(
                                         s.total_bytes = next_bytes;
                                         s.frames.push(frame.bgra);
                                     } else {
-                                        return {
-                                            drop(g);
-                                            finalize_and_save_gif();
-                                            LRESULT(0)
-                                        };
+                                        drop(g);
+                                        finalize_and_save_gif();
+                                        return LRESULT(0);
                                     }
                                 }
                                 s.frames.len() >= MAX_FRAMES || s.total_bytes >= MAX_GIF_BYTES
@@ -600,11 +642,11 @@ unsafe extern "system" fn gif_bar_proc(
                             s.total_bytes = 0;
                             s.frame_w = 0;
                             s.frame_h = 0;
-                            Some((s.outline_hwnd, s.capture_rect))
+                            Some((s.outline_hwnd, s.capture_rect, s.dark))
                         } else { None }
                     };
-                    if let Some((oh, r)) = out_info {
-                        render_gif_outline(HWND(oh as _), r.w + 8, r.h + 8, r.x - 4, r.y - 4, true);
+                    if let Some((oh, r, dark)) = out_info {
+                        render_gif_outline(HWND(oh as _), r.w + 8, r.h + 8, r.x - 4, r.y - 4, true, dark);
                     }
                     let mut rc = RECT::default();
                     let _ = GetWindowRect(hwnd, &mut rc);

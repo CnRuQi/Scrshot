@@ -10,9 +10,8 @@
 """
 
 import os
-import math
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 SIZE_256 = 256
 ICO_SIZES = [16, 20, 24, 32, 48, 64, 128, 256]
@@ -123,7 +122,7 @@ if __name__ == "__main__":
     print("Saved resources/app_icon_256.png (Scrshot Miuix-style icon)")
 
     ico_images = [create_scrshot_icon(sz) for sz in ICO_SIZES]
-    icon_256.save("resources/app.ico", format="ICO", sizes=[(s, s) for s in ICO_SIZES])
+    ico_images[-1].save("resources/app.ico", format="ICO", append_images=ico_images[:-1])
     print(f"Saved resources/app.ico with multiple sizes {ICO_SIZES}")
 
     write_svg("resources/app_icon.svg")

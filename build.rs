@@ -37,5 +37,33 @@ fn main() {
 
         // Link compiled COFF resource object directly into the final binary
         println!("cargo:rustc-link-arg-bins={}", res_obj.display());
+
+        // MinGW-w64 auto-links default-manifest.o (longPathAware + asInvoker), which causes
+        // ld `.rsrc merge failure: multiple non-default manifests` alongside scrshot.manifest.
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            if let Ok(output) = Command::new("gcc").arg("-dumpspecs").output() {
+                if output.status.success() {
+                    let specs = String::from_utf8_lossy(&output.stdout);
+                    let mut lines = specs.lines();
+                    let mut endfile_line = None;
+                    while let Some(line) = lines.next() {
+                        if line.trim() == "*endfile:" {
+                            endfile_line = lines.next().map(str::to_string);
+                            break;
+                        }
+                    }
+                    const TOKEN: &str = "%{!shared:%:if-exists(default-manifest.o%s)}";
+                    if let Some(val) = endfile_line {
+                        if val.contains(TOKEN) {
+                            let stripped = val.replace(TOKEN, "");
+                            let specs_path = out_dir.join("no_default_manifest.specs");
+                            std::fs::write(&specs_path, format!("*endfile:\n{stripped}\n"))
+                                .expect("Failed to write no_default_manifest.specs");
+                            println!("cargo:rustc-link-arg-bins=-specs={}", specs_path.display());
+                        }
+                    }
+                }
+            }
+        }
     }
 }

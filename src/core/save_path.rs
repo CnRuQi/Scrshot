@@ -1,28 +1,14 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::config::AppConfig;
-use super::paths::pictures_dir;
+use super::paths::{dir_writable, pictures_dir};
 
 #[derive(Debug, Clone)]
 pub struct SaveResult {
     pub saved: bool,
     pub auto_saved: bool,
     pub file_path: String,
-}
-
-fn dir_writable(dir: &Path) -> bool {
-    if !dir.is_dir() {
-        return false;
-    }
-    let probe = dir.join(".scrshot_save_probe");
-    match fs::write(&probe, b"ok") {
-        Ok(()) => {
-            let _ = fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
+    pub error: String,
 }
 
 pub fn is_auto_save_enabled(cfg: &AppConfig) -> bool {
@@ -86,6 +72,7 @@ pub fn save_with_policy<F>(
     title: &str,
     filter_pairs: &[(&str, &str)],
     default_ext: &str,
+    owner: Option<isize>,
     mut writer: F,
 ) -> SaveResult
 where
@@ -100,32 +87,37 @@ where
                 saved: true,
                 auto_saved: true,
                 file_path: target.to_string_lossy().to_string(),
+                error: String::new(),
             };
         }
     }
 
     let initial_dir = build_base_dir(&cfg);
-    let Some(chosen) = pick_save_file_dialog(title, &initial_dir, default_name, filter_pairs, default_ext) else {
+    let Some(chosen) = pick_save_file_dialog(title, &initial_dir, default_name, filter_pairs, default_ext, owner) else {
         return SaveResult {
             saved: false,
             auto_saved: false,
             file_path: String::new(),
+            error: String::new(),
         };
     };
 
-    if writer(&chosen).is_ok() {
-        remember_saved_path(&chosen);
-        SaveResult {
-            saved: true,
-            auto_saved: false,
-            file_path: chosen.to_string_lossy().to_string(),
+    match writer(&chosen) {
+        Ok(()) => {
+            remember_saved_path(&chosen);
+            SaveResult {
+                saved: true,
+                auto_saved: false,
+                file_path: chosen.to_string_lossy().to_string(),
+                error: String::new(),
+            }
         }
-    } else {
-        SaveResult {
+        Err(err) => SaveResult {
             saved: false,
             auto_saved: false,
             file_path: String::new(),
-        }
+            error: err,
+        },
     }
 }
 
@@ -136,6 +128,7 @@ pub fn pick_save_file_dialog(
     default_name: &str,
     filter_pairs: &[(&str, &str)],
     default_ext: &str,
+    owner: Option<isize>,
 ) -> Option<PathBuf> {
     use windows::core::PCWSTR;
     use windows::Win32::UI::Controls::Dialogs::{
@@ -169,6 +162,9 @@ pub fn pick_save_file_dialog(
 
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner
+            .map(|h| windows::Win32::Foundation::HWND(h as _))
+            .unwrap_or_default(),
         lpstrFilter: PCWSTR(filter_w.as_ptr()),
         lpstrFile: windows::core::PWSTR(file_buf.as_mut_ptr()),
         nMaxFile: file_buf.len() as u32,

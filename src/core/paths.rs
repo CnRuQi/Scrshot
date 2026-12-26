@@ -4,6 +4,34 @@ use std::sync::OnceLock;
 
 static DATA_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
+pub struct TempFileGuard(Option<PathBuf>);
+
+impl TempFileGuard {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        Self(path)
+    }
+
+    pub fn from_path(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    pub fn cleanup_now(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    pub fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        self.cleanup_now();
+    }
+}
+
 pub fn exe_path() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("scrshot.exe"))
 }
@@ -15,11 +43,15 @@ pub fn exe_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn dir_writable(dir: &Path) -> bool {
-    if dir.as_os_str().is_empty() {
+pub(crate) fn dir_writable(dir: &Path) -> bool {
+    if dir.as_os_str().is_empty() || !dir.is_dir() {
         return false;
     }
-    let probe = dir.join(".scrshot_write_probe");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let probe = dir.join(format!(".scrshot_write_probe.{}.{stamp}", std::process::id()));
     match fs::write(&probe, b"ok") {
         Ok(()) => {
             let _ = fs::remove_file(&probe);
@@ -59,7 +91,18 @@ pub fn portable_log_path() -> PathBuf {
 }
 
 pub fn plugins_root_dir() -> PathBuf {
-    exe_dir().join("plugins")
+    portable_data_root().join("plugins")
+}
+
+/// Returns deduplicated plugin search roots: writable data root first, then exe_dir fallback.
+pub fn plugin_search_roots() -> Vec<PathBuf> {
+    let primary = plugins_root_dir();
+    let fallback = exe_dir().join("plugins");
+    if primary == fallback {
+        vec![primary]
+    } else {
+        vec![primary, fallback]
+    }
 }
 
 pub fn pictures_dir() -> PathBuf {
@@ -90,5 +133,6 @@ mod tests {
         assert!(!exe_dir().as_os_str().is_empty());
         assert!(portable_config_path().ends_with("scrshot.ini"));
         assert!(portable_log_path().ends_with("scrshot.log"));
+        assert!(plugin_search_roots().contains(&plugins_root_dir()));
     }
 }

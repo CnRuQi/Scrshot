@@ -1,4 +1,3 @@
-/// 1:1 port of legacy-qt/src/core/capture/scroll_stitcher.cpp.
 /// Stores images as premultiplied BGRA (width * height * 4 bytes).
 #[derive(Debug, Default)]
 pub struct ScrollStitcher {
@@ -12,6 +11,7 @@ pub struct ScrollStitcher {
 }
 
 const MAX_STITCH_HEIGHT: usize = 35_000;
+const MAX_STITCH_PIXELS: usize = 100_000_000;
 const MAX_RESIZE_BYTES: usize = 512 * 1024 * 1024;
 
 impl ScrollStitcher {
@@ -20,6 +20,7 @@ impl ScrollStitcher {
             && height > 0
             && width
                 .checked_mul(height)
+                .filter(|&p| p <= MAX_STITCH_PIXELS)
                 .and_then(|n| n.checked_mul(4))
                 .is_some_and(|need| bgra.len() == need);
         if !valid {
@@ -39,10 +40,6 @@ impl ScrollStitcher {
         self.width == 0 || self.height == 0 || self.stitched.is_empty()
     }
 
-    pub fn width(&self) -> usize {
-        self.width
-    }
-
     pub fn total_height(&self) -> usize {
         self.height
     }
@@ -51,12 +48,45 @@ impl ScrollStitcher {
         self.frame_count
     }
 
-    pub fn pixels(&self) -> &[u8] {
-        &self.stitched
-    }
-
     pub fn take_image(self) -> (Vec<u8>, usize, usize) {
         (self.stitched, self.width, self.height)
+    }
+
+    fn eval_offset_mse(prev: &[u8], curr: &[u8], d: usize, p: (usize, usize, usize, usize, usize), best_mse: f64) -> f64 {
+        let (w, h, side_margin, row_step, col_step) = p;
+        let overlap_h = h - d;
+        let est_rows = overlap_h.div_ceil(row_step);
+        let est_cols = (w - 2 * side_margin).div_ceil(col_step);
+        let max_count = est_rows.saturating_mul(est_cols).max(1) as f64;
+        let cutoff = best_mse * max_count * 3.0;
+
+        let mut sum_diff = 0f64;
+        let mut count = 0usize;
+        let mut ry = 0usize;
+        while ry < overlap_h {
+            let prev_off = (d + ry) * w * 4;
+            let curr_off = ry * w * 4;
+            let mut x = side_margin;
+            while x < w - side_margin {
+                let pi = prev_off + x * 4;
+                let ci = curr_off + x * 4;
+                let db = (prev[pi] as i32 - curr[ci] as i32).abs();
+                let dg = (prev[pi + 1] as i32 - curr[ci + 1] as i32).abs();
+                let dr = (prev[pi + 2] as i32 - curr[ci + 2] as i32).abs();
+                sum_diff += (dr + dg + db) as f64;
+                count += 1;
+                x += col_step;
+            }
+            if sum_diff >= cutoff {
+                return 1e9;
+            }
+            ry += row_step;
+        }
+        if count > 0 {
+            sum_diff / (count as f64 * 3.0)
+        } else {
+            1e9
+        }
     }
 
     fn compute_vertical_offset(prev: &[u8], curr: &[u8], w: usize, h: usize) -> Option<(usize, f64)> {
@@ -99,7 +129,7 @@ impl ScrollStitcher {
             return None;
         }
 
-        // 2. Full-overlap alignment search
+        // 2. Coarse-to-fine alignment search with early-out
         let valid_w = w - 2 * side_margin;
         let min_d = 8usize;
         let max_d = (h.saturating_sub(30)).min((h as f64 * 0.85) as usize);
@@ -107,41 +137,46 @@ impl ScrollStitcher {
             return None;
         }
 
-        let row_step = if h > 500 { 2 } else { 1 };
-        let col_step = if valid_w > 400 { 2 } else { 1 };
+        let coarse_step = if h > 400 { 4 } else { 2 };
+        let coarse_row = if h > 500 { 4 } else { 2 };
+        let coarse_col = if valid_w > 400 { 4 } else { 2 };
 
+        let mut coarse_best_mse = 1e9f64;
+        let mut coarse_best_d = min_d;
+        let mut d = min_d;
+        while d <= max_d {
+            let mse = Self::eval_offset_mse(
+                prev,
+                curr,
+                d,
+                (w, h, side_margin, coarse_row, coarse_col),
+                coarse_best_mse,
+            );
+            if mse < coarse_best_mse {
+                coarse_best_mse = mse;
+                coarse_best_d = d;
+            }
+            d += coarse_step;
+        }
+
+        let fine_start = coarse_best_d.saturating_sub(8).max(min_d);
+        let fine_end = coarse_best_d.saturating_add(8).min(max_d);
+        let fine_row = if h > 500 { 2 } else { 1 };
+        let fine_col = if valid_w > 400 { 2 } else { 1 };
         let mut best_mse = 1e9f64;
         let mut best_d: Option<usize> = None;
 
-        for d in min_d..=max_d {
-            let overlap_h = h - d;
-            let mut sum_diff = 0f64;
-            let mut count = 0usize;
-            let mut ry = 0usize;
-            while ry < overlap_h {
-                let prev_off = (d + ry) * w * 4;
-                let curr_off = ry * w * 4;
-                let mut x = side_margin;
-                while x < w - side_margin {
-                    let pi = prev_off + x * 4;
-                    let ci = curr_off + x * 4;
-                    let db = (prev[pi] as i32 - curr[ci] as i32).abs();
-                    let dg = (prev[pi + 1] as i32 - curr[ci + 1] as i32).abs();
-                    let dr = (prev[pi + 2] as i32 - curr[ci + 2] as i32).abs();
-                    sum_diff += (dr + dg + db) as f64;
-                    count += 1;
-                    x += col_step;
-                }
-                ry += row_step;
-            }
-            let mse = if count > 0 {
-                sum_diff / (count as f64 * 3.0)
-            } else {
-                1e9
-            };
+        for fd in fine_start..=fine_end {
+            let mse = Self::eval_offset_mse(
+                prev,
+                curr,
+                fd,
+                (w, h, side_margin, fine_row, fine_col),
+                best_mse,
+            );
             if mse < best_mse {
                 best_mse = mse;
-                best_d = Some(d);
+                best_d = Some(fd);
             }
         }
 
@@ -173,7 +208,7 @@ impl ScrollStitcher {
             return None;
         }
         let new_h = self.height.checked_add(delta_y)?;
-        if new_h > MAX_STITCH_HEIGHT {
+        if new_h > MAX_STITCH_HEIGHT || self.width.checked_mul(new_h).is_none_or(|p| p > MAX_STITCH_PIXELS) {
             return None;
         }
         let stride = self.width.checked_mul(4)?;
@@ -248,7 +283,6 @@ mod tests {
         let w = 100usize;
         let h = 100usize;
         let total_h = 130usize;
-        // Build a pseudo-random patterned canvas so alignment is unambiguous
         let mut full = vec![255u8; w * total_h * 4];
         for y in 0..total_h {
             for x in 0..w {
@@ -265,13 +299,13 @@ mod tests {
 
         let mut stitcher = ScrollStitcher::default();
         stitcher.reset(f1.clone(), w, h);
-        // Static frame rejected
         assert_eq!(stitcher.append_frame(f1, w, h), None);
-        // Shifted frame stitched by 30px
         assert_eq!(stitcher.append_frame(f2, w, h), Some(30));
         assert_eq!(stitcher.total_height(), 130);
         assert_eq!(stitcher.frame_count(), 2);
-        assert_eq!(stitcher.pixels(), full.as_slice());
+        let (px, rw, rh) = stitcher.take_image();
+        assert_eq!((rw, rh), (w, total_h));
+        assert_eq!(px, full);
     }
 
     #[test]

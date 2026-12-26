@@ -1,32 +1,29 @@
 use gif::{Encoder, Frame, Repeat};
 use image::{ImageFormat, RgbaImage};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
-pub fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity(bgra.len());
-    for px in bgra.as_chunks::<4>().0 {
-        rgba.push(px[2]);
-        rgba.push(px[1]);
-        rgba.push(px[0]);
-        rgba.push(px[3]);
+fn swap_rb_channels(src: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(src.len());
+    for px in src.as_chunks::<4>().0 {
+        out.push(px[2]);
+        out.push(px[1]);
+        out.push(px[0]);
+        out.push(px[3]);
     }
-    rgba
+    out
+}
+
+pub fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
+    swap_rb_channels(bgra)
 }
 
 pub fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
-    let mut bgra = Vec::with_capacity(rgba.len());
-    for px in rgba.as_chunks::<4>().0 {
-        bgra.push(px[2]);
-        bgra.push(px[1]);
-        bgra.push(px[0]);
-        bgra.push(px[3]);
-    }
-    bgra
+    swap_rb_channels(rgba)
 }
 
-const MAX_EXPORT_BYTES: usize = 512 * 1024 * 1024;
+pub(crate) const MAX_EXPORT_BYTES: usize = 512 * 1024 * 1024;
 
 fn validate_bgra_len(bgra: &[u8], width: u32, height: u32) -> Result<usize, String> {
     if width == 0 || height == 0 {
@@ -78,18 +75,6 @@ pub fn save_bgra_image(bgra: &[u8], width: u32, height: u32, path: &Path) -> Res
     }
 }
 
-pub fn encode_bgra_png_bytes(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let needed = validate_bgra_len(bgra, width, height)?;
-    let rgba = bgra_to_rgba(&bgra[..needed]);
-    let img = RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "构造图像缓冲失败".to_string())?;
-    let mut buf = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut buf);
-    img.write_to(&mut cursor, ImageFormat::Png)
-        .map_err(|e| format!("编码 PNG 失败: {e}"))?;
-    Ok(buf)
-}
-
 pub fn encode_bgra_jpeg_bytes(bgra: &[u8], width: u32, height: u32, quality: u8) -> Result<Vec<u8>, String> {
     let needed = validate_bgra_len(bgra, width, height)?;
     let rgba = bgra_to_rgba(&bgra[..needed]);
@@ -103,7 +88,7 @@ pub fn encode_bgra_jpeg_bytes(bgra: &[u8], width: u32, height: u32, quality: u8)
     Ok(buf)
 }
 
-pub fn save_single_frame_gif(rgba: &[u8], width: u16, height: u16, path: &Path) -> Result<(), String> {
+fn save_single_frame_gif(rgba: &[u8], width: u16, height: u16, path: &Path) -> Result<(), String> {
     let needed = validate_bgra_len(rgba, width as u32, height as u32)?;
     let mut buf = rgba[..needed].to_vec();
     let file = File::create(path).map_err(|e| format!("创建 GIF 文件失败: {e}"))?;
@@ -113,7 +98,12 @@ pub fn save_single_frame_gif(rgba: &[u8], width: u16, height: u16, path: &Path) 
     let frame = Frame::from_rgba_speed(width, height, &mut buf, 10);
     encoder
         .write_frame(&frame)
-        .map_err(|e| format!("写入 GIF 帧失败: {e}"))
+        .map_err(|e| format!("写入 GIF 帧失败: {e}"))?;
+    // Flush explicitly so trailer write / BufWriter I/O errors are never swallowed by Drop.
+    let mut w = encoder
+        .into_inner()
+        .map_err(|e| format!("完成 GIF 写入失败: {e}"))?;
+    w.flush().map_err(|e| format!("刷新 GIF 文件失败: {e}"))
 }
 
 pub fn save_multi_frame_gif(
@@ -154,7 +144,10 @@ pub fn save_multi_frame_gif(
             .write_frame(&frame)
             .map_err(|e| format!("写入 GIF 帧失败: {e}"))?;
     }
-    Ok(())
+    let mut w = encoder
+        .into_inner()
+        .map_err(|e| format!("完成 GIF 写入失败: {e}"))?;
+    w.flush().map_err(|e| format!("刷新 GIF 文件失败: {e}"))
 }
 
 pub fn load_image_to_bgra(path: &Path) -> Result<(Vec<u8>, u32, u32), String> {
@@ -190,6 +183,7 @@ mod tests {
         assert_eq!(loaded.len(), (w * h * 4) as usize);
         let gif_bytes = std::fs::read(&gif_p).unwrap();
         assert!(gif_bytes.starts_with(b"GIF89a"));
+        assert_eq!(gif_bytes.last().copied(), Some(0x3B));
         let _ = std::fs::remove_file(png_p);
         let _ = std::fs::remove_file(gif_p);
     }
@@ -199,7 +193,6 @@ mod tests {
         let p = std::env::temp_dir().join("scrshot_export_guard_test.png");
         assert!(save_bgra_image(&[], 0, 10, &p).is_err());
         assert!(save_bgra_image(&[0u8; 4], 10, 10, &p).is_err());
-        assert!(encode_bgra_png_bytes(&[0u8; 8], 10, 10).is_err());
         assert!(encode_bgra_jpeg_bytes(&[0u8; 8], 10, 10, 250).is_err());
         assert!(save_multi_frame_gif(&[vec![0u8; 4]], 4, 4, 10, &p).is_err());
         let g = std::env::temp_dir().join("scrshot_export_guard_test.gif");

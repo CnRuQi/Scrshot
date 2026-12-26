@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.0.2-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.0-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.0.2 安装包约 **8.9 MB**、便携包约 **10.5 MB**，解压目录仅 **22.58 MB**，常驻专用工作集低至 **0.90 MiB**。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.0 安装包 **8.90 MB**、便携包 **10.43 MB**，解压目录仅 **22.64 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.0.2** 发行包：
+请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.0** 发行包：
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.0.2-windows-x64.exe`** | ~8.9 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.0.2-windows-x64.zip`** | ~10.5 MB | **绿色便携版**：免安装，解压后双击 `scrshot.exe` 即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.0-windows-x64.exe`** | 8.90 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.0-windows-x64.zip`** | 10.43 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -68,13 +68,12 @@
 
 ## 🧩 离线插件模型库
 
-为保持主程序约 **10 MB** 级别的极致轻量化，重量级离线 AI 模型采用独立扩展包分发。本仓库的 **[`plugins` Release](https://github.com/CnRuQi/Scrshot/releases/tag/plugins)** 提供 Scrshot 插件中心「一键安装」所需的全部 4 个离线插件包：
+为保持主程序约 **10 MB** 级别的极致轻量化，重量级离线 AI 模型采用独立扩展包分发（GIF 录屏已完全内置于主程序 `scrshot.exe`，不再需要独立插件）。本仓库的 **[`plugins` Release](https://github.com/CnRuQi/Scrshot/releases/tag/plugins)** 提供 Scrshot 插件中心「一键安装」所需的 **3 个离线插件包**：
 
 | 插件名称 | 扩展包文件 | 大小 | 部署目录 | 功能说明 |
 | :--- | :--- | :---: | :--- | :--- |
 | **RapidOCR 高精度离线文字识别引擎** | [`scrshot-plugin-rapidocr-engine.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-rapidocr-engine.zip) | ~74 MB | `plugins/ocr/` | 基于 ONNX Runtime 与 PaddleOCR 的纯本地离线文字识别 |
 | **离线中英双向神经网络翻译扩展包** | [`scrshot-plugin-translation-en-zh.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip) | ~45 KB | `plugins/translation/` | 轻量级本地神经网络翻译引擎骨架与模型接入规范 |
-| **GIF 动态高帧率录屏扩展包** | [`scrshot-plugin-gif-recorder.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-gif-recorder.zip) | ~16 KB | `plugins/recorder/` | 独立录屏扩展 runner |
 | **RapidLaTeXOCR 离线数学公式识别引擎** | [`scrshot-plugin-latex-ocr.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-latex-ocr.zip) | ~157 MB | `plugins/latex_ocr/` | 纯本地离线公式识别，输出 LaTeX / Markdown / MathML |
 
 ### 安装方式
@@ -101,7 +100,7 @@
 | 常驻工作集 (`WorkingSet64`) | 103.06 MB | **6.40 MiB** | **-93.8%** |
 | 进程句柄数 | 1,128 | **194** | **-82.8%** |
 
-> 注：以上数据为 v2.0.0 迁移验收时的实测基准；v2.0.2 发行包体积为安装包 ~8.9 MB / 便携包 ~10.5 MB。
+> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.0 实测：安装包 **8.90 MB**、便携包 **10.43 MB**（单文件 `scrshot.exe` **22.64 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**。
 
 ---
 
@@ -144,11 +143,11 @@ Scrshot/
 ├── resources/             # 应用图标（SVG/PNG/ICO）、UI/工具栏 SVG 图标与 Windows 清单
 ├── installer/             # Inno Setup 6 安装脚本与简体中文语言包
 ├── plugins/               # 插件元数据、规范文档与推理脚本（大模型文件托管于 plugins Release）
-├── scripts/               # 打包与发布辅助脚本
-├── tools/                 # 插件 runner 与资源上传工具
-├── openspec/              # 功能变更规格归档
-└── legacy-qt/             # v1.x C++/Qt6 历史工程归档
+├── scripts/               # 安装包、便携包、公式插件与发布脚本
+└── openspec/              # 功能变更规格归档
 ```
+
+> 旧版 v1.x（C++/Qt6）源码已于 v2.1.0 从工作树移除，完整历史仍保留在 Git 提交记录（commit `1df5cf7` 及更早版本）中。
 
 ### 隐私与本地优先
 
@@ -237,7 +236,7 @@ Scrshot/
 
 ## 🛠️ 本地构建与测试
 
-> 旧版 C++/Qt6 工程已完整归档至 [`legacy-qt/`](legacy-qt/) 目录，仓库根目录为 Rust v2 工程。
+> 旧版 C++/Qt6 工程已自工作树移除并保留在 Git 历史记录（commit `1df5cf7` 及更早版本）中，仓库根目录为 Rust v2 工程。
 
 ### 环境依赖
 
@@ -265,6 +264,12 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.0 (2026-12-26)
+- **全仓库体检修复与精简**：系统修复核心、Win32/Direct2D 与 Slint UI 审计发现的全部问题，并大幅精简冗余资源、旧脚本与安装包载荷。
+- **截图覆盖层与交互可靠性**：`snipping_overlay.rs` 移除 `OVERLAY` 借用期内创建子窗口/字体/发消息导致的 `RefCell` 重入崩溃与 `HFONT` UAF 风险；缓存多显示器列表并将工具栏与放大镜约束在当前显示器边界，修复屏幕边缘放大镜像素畸变；修正选区手柄缩放锚点、`WM_CAPTURECHANGED` 状态复位、`WM_OVERLAY_CHARS_READY` 先检后取与单字状态重置；笔迹采样 1.5px 去重；保存与取色对话框补全 `hwndOwner`。
+- **异步与安全性加固**：长截图与 GIF 保存移至后台线程并支持真实 `Esc` 取消；`plugin_manager.rs` 移除 `tar.exe` 回退并校验 symlink/解压上限，修复嵌套目录卸载与真实错误回传，本地 ZIP 导入异步化；`formula.rs` 改为平衡花括号解析 `\text{...}` 保护内嵌公式并接入 Win32 Job Object（`KILL_ON_JOB_CLOSE`）回收子进程，渲染预览补齐请求代次与失败提示；`clipboard.rs` 支持 32bpp `BI_BITFIELDS` 通道掩码；`updater.rs` 非提权分支同步使用 `CommandExt::raw_arg` 修复带空格路径更新失败；`startup.rs` 防止覆盖其他位置的自启项。
+- **Manifest、Slint UI 与仓库瘦身**：`resources/scrshot.manifest` 与 `build.rs`（`no_default_manifest.specs`）实现单一内嵌清单（`PerMonitorV2` + `Common-Controls 6.0` + `longPathAware` + `asInvoker`），彻底消除 `ld.exe: .rsrc merge failure` 告警；插件中心移除已内置的 GIF 独立扩展分类（精简为 4 分类 / 3 插件卡）；设置页增加 `HWND_MESSAGE` IPC 监听以支持跨进程切换「插件中心」标签并实时传递代理覆盖参数给更新窗口；OCR 异步探测 Ollama 并动态刷新 RapidOCR 可用状态；安装包与便携包剔除散落资源与插件源码，仅保留纯净单文件 `scrshot.exe`（便携 ZIP 降至 **10.43 MB** / 1 条目）；移除 `legacy-qt/`、`tools/` 旧工具、废弃脚本与 9 个零引用资源文件。
 
 ### v2.0.2 (2026-12-25)
 - **修复检查更新假死（未响应）**：优先请求防缓存 `/releases/latest` 网页重定向解析最新 tag，再拉取绑定该 tag 的不可变 `version.json`（零 GitHub API 限流，避免 CDN 缓存返回旧版本）；守护进程增加 `UPDATE_CHECK_IN_FLIGHT` 防并发守卫并移除阻塞式 `MessageBoxW`，结果改为在设置页内联展示。

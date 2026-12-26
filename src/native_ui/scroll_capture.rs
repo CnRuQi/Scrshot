@@ -7,14 +7,16 @@ use crate::core::smart_snapper::RectI;
 use crate::core::theme::{current_is_dark, palette_for};
 use crate::native_ui::save_toast::show_save_toast;
 use chrono::Local;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
-const TIMER_SAMPLE: usize = 1;
+const HK_ESC: i32 = 9101;
+const WM_SCROLL_UPDATED: u32 = 0x8000 + 41;
 const SHADOW_M: i32 = 8;
 
 struct ScrollSession {
-    capture_rect: RectI,
-    stitcher: ScrollStitcher,
     outline_hwnd: isize,
     pill_hwnd: isize,
     pill_w: i32,
@@ -24,6 +26,11 @@ struct ScrollSession {
     hover_btn: i32,   // 0 none, 1 save, 2 cancel
     pressed_btn: i32, // 0 none, 1 save, 2 cancel
     scale: f32,
+    dark: bool,
+    stop_flag: Arc<AtomicBool>,
+    total_h: Arc<AtomicUsize>,
+    frame_count: Arc<AtomicUsize>,
+    worker: Option<JoinHandle<ScrollStitcher>>,
 }
 
 static SCROLL_STATE: Mutex<Option<ScrollSession>> = Mutex::new(None);
@@ -32,11 +39,11 @@ static SCROLL_STATE: Mutex<Option<ScrollSession>> = Mutex::new(None);
 pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: usize, init_h: usize) {
     use windows::core::PCWSTR;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, HOT_KEY_MODIFIERS};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, LoadCursorW, RegisterClassW, SetTimer, SetWindowDisplayAffinity,
-        ShowWindow, IDC_ARROW, SW_SHOWNOACTIVATE, WINDOW_DISPLAY_AFFINITY, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-        WS_POPUP,
+        CreateWindowExW, LoadCursorW, RegisterClassW, SetWindowDisplayAffinity, ShowWindow,
+        IDC_ARROW, SW_SHOWNOACTIVATE, WINDOW_DISPLAY_AFFINITY, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
     const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
 
@@ -48,6 +55,7 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
     let mon = monitor_at_rect(norm);
     let scale = mon.as_ref().map_or(1.0, |m| m.scale()) as f32;
     let work = mon.map(|m| m.work_rect).unwrap_or(RectI::new(0, 0, 1920, 1080));
+    let dark = current_is_dark();
 
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let out_cls: Vec<u16> = "ScrshotScrollOutline\0".encode_utf16().collect();
@@ -122,10 +130,39 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
     unsafe {
         let _ = SetWindowDisplayAffinity(outline_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
         let _ = SetWindowDisplayAffinity(pill_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
+        let _ = RegisterHotKey(Some(pill_hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
     }
 
     let mut stitcher = ScrollStitcher::default();
     stitcher.reset(initial_bgra, init_w, init_h);
+    let total_h = Arc::new(AtomicUsize::new(stitcher.total_height()));
+    let frame_count = Arc::new(AtomicUsize::new(stitcher.frame_count()));
+    let stop_flag = Arc::new(AtomicBool::new(false));
+
+    let stop_t = stop_flag.clone();
+    let th_t = total_h.clone();
+    let fc_t = frame_count.clone();
+    let pill_raw = pill_hwnd.0 as isize;
+    let worker = std::thread::spawn(move || {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+        while !stop_t.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(50));
+            if stop_t.load(Ordering::Acquire) {
+                break;
+            }
+            let frame = capture_rect_physical(norm);
+            if frame.is_valid() && stitcher.append_frame(frame.bgra, frame.width, frame.height).is_some() {
+                th_t.store(stitcher.total_height(), Ordering::Relaxed);
+                fc_t.store(stitcher.frame_count(), Ordering::Relaxed);
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(pill_raw as _)), WM_SCROLL_UPDATED, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
+        stitcher
+    });
 
     let save_w = (58.0 * scale).round() as i32;
     let cancel_w = (58.0 * scale).round() as i32;
@@ -137,10 +174,8 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
     {
         let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
         *g = Some(ScrollSession {
-            capture_rect: norm,
-            stitcher,
             outline_hwnd: outline_hwnd.0 as isize,
-            pill_hwnd: pill_hwnd.0 as isize,
+            pill_hwnd: pill_raw,
             pill_w,
             pill_h,
             save_rect: RectI::new(save_x, btn_y, save_w, btn_h),
@@ -148,37 +183,49 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
             hover_btn: 0,
             pressed_btn: 0,
             scale,
+            dark,
+            stop_flag,
+            total_h,
+            frame_count,
+            worker: Some(worker),
         });
     }
 
-    render_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4);
+    render_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4, dark);
     render_pill(pill_hwnd, px, py);
     unsafe {
         let _ = ShowWindow(outline_hwnd, SW_SHOWNOACTIVATE);
         let _ = ShowWindow(pill_hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetTimer(Some(pill_hwnd), TIMER_SAMPLE, 50, None);
     }
+}
+
+#[cfg(windows)]
+fn teardown_session(mut s: ScrollSession) -> Option<ScrollStitcher> {
+    s.stop_flag.store(true, Ordering::Release);
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+        use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        let ph = HWND(s.pill_hwnd as _);
+        let oh = HWND(s.outline_hwnd as _);
+        let _ = UnregisterHotKey(Some(ph), HK_ESC);
+        let _ = DestroyWindow(ph);
+        let _ = DestroyWindow(oh);
+    }
+    s.worker.take().and_then(|h| h.join().ok())
 }
 
 #[cfg(windows)]
 pub fn stop_scroll_capture() {
     let taken = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(s) = taken {
-        unsafe {
-            use windows::Win32::Foundation::HWND;
-            use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, KillTimer};
-            let ph = HWND(s.pill_hwnd as _);
-            let oh = HWND(s.outline_hwnd as _);
-            let _ = KillTimer(Some(ph), TIMER_SAMPLE);
-            let _ = DestroyWindow(ph);
-            let _ = DestroyWindow(oh);
-        }
+        drop(teardown_session(s));
         trim_working_set();
     }
 }
 
 #[cfg(windows)]
-fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32) {
+fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32, dark: bool) {
     use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
@@ -192,8 +239,11 @@ fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32
     let Some(buf_len) = (w as usize).checked_mul(h as usize).and_then(|v| v.checked_mul(4)) else {
         return;
     };
-    let pal = palette_for(current_is_dark());
-    let (pr, pg, pb) = (((pal.primary >> 16) & 0xFF) as u8, ((pal.primary >> 8) & 0xFF) as u8, (pal.primary & 0xFF) as u8);
+    let pal = palette_for(dark);
+    let a = 235u16;
+    let pr = ((((pal.primary >> 16) & 0xFF) as u16 * a + 127) / 255) as u8;
+    let pg = ((((pal.primary >> 8) & 0xFF) as u16 * a + 127) / 255) as u8;
+    let pb = (((pal.primary & 0xFF) as u16 * a + 127) / 255) as u8;
     let mut buf = vec![0u8; buf_len];
     for py in 0..h as usize {
         for px in 0..w as usize {
@@ -203,7 +253,7 @@ fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32
                 buf[i] = pb;
                 buf[i + 1] = pg;
                 buf[i + 2] = pr;
-                buf[i + 3] = 235;
+                buf[i + 3] = a as u8;
             }
         }
     }
@@ -270,13 +320,23 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
     let info = {
         let g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(s) = g.as_ref() else { return };
-        (s.pill_w, s.pill_h, s.save_rect, s.cancel_rect, s.hover_btn, s.pressed_btn, s.stitcher.total_height(), s.stitcher.frame_count(), s.scale)
+        (
+            s.pill_w,
+            s.pill_h,
+            s.save_rect,
+            s.cancel_rect,
+            s.hover_btn,
+            s.pressed_btn,
+            s.total_h.load(Ordering::Relaxed),
+            s.frame_count.load(Ordering::Relaxed),
+            s.scale,
+            s.dark,
+        )
     };
-    let (w, h, sr, cr, hover, pressed, total_h, frames, sc) = info;
+    let (w, h, sr, cr, hover, pressed, total_h, frames, sc, dark) = info;
     if w <= 0 || h <= 0 {
         return;
     }
-    let dark = current_is_dark();
     let pal = palette_for(dark);
 
     unsafe {
@@ -314,7 +374,6 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             let pr = D2D_RECT_F { left: SHADOW_M as f32, top: SHADOW_M as f32, right: (w - SHADOW_M) as f32, bottom: (h - SHADOW_M) as f32 };
                             let rad = (18.0 * sc).min((pr.bottom - pr.top) * 0.5);
                             let btn_rad = (11.0 * sc).min((sr.h as f32) * 0.5);
-                            // Soft layered shadow
                             for r in (1..=3).rev() {
                                 let ratio = 1.0 - (r as f32 / 4.0);
                                 let a = (if dark { 0.14 } else { 0.08 }) * ratio;
@@ -323,7 +382,7 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
                                 }
                             }
-                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None)) {
+                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.9), None)) {
                                 let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
                                 rt.FillRoundedRectangle(&rr, &bg);
                                 rt.DrawRoundedRectangle(&rr, &bd, 1.0, None);
@@ -340,7 +399,6 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                 let lw: Vec<u16> = label.encode_utf16().collect();
                                 rt.DrawText(&lw, &tf, &D2D_RECT_F { left: pr.left + 14.0 * sc, top: pr.top, right: sr.x as f32 - 6.0 * sc, bottom: pr.bottom }, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                             }
-                            // Save btn
                             let save_bg = if pressed == 1 && hover == 1 { pal.primary_pressed } else if hover == 1 { pal.primary_hover } else { pal.primary };
                             if let (Ok(sb), Ok(wb)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(save_bg, 1.0), None),
@@ -355,7 +413,6 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                     rt.DrawText(&tw, &bf, &br, &wb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                                 }
                             }
-                            // Cancel btn
                             let (cancel_bg, cancel_fg) = if pressed == 2 && hover == 2 {
                                 (pal.danger_hover, 0xFFFFFF)
                             } else if hover == 2 {
@@ -418,12 +475,12 @@ unsafe extern "system" fn pill_wnd_proc(
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey, TME_LEAVE, TRACKMOUSEEVENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DefWindowProcW, GetCursorPos, GetWindowRect, LoadCursorW, SetCursor, IDC_ARROW, IDC_HAND,
-        WM_CAPTURECHANGED, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-        WM_SETCURSOR, WM_TIMER,
+        WM_CAPTURECHANGED, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WM_SETCURSOR,
     };
 
     match msg {
@@ -443,24 +500,14 @@ unsafe extern "system" fn pill_wnd_proc(
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
-        WM_TIMER => {
-            if wparam.0 == TIMER_SAMPLE {
-                let rect_opt = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.capture_rect);
-                if let Some(rect) = rect_opt {
-                    let frame = capture_rect_physical(rect);
-                    if frame.is_valid() {
-                        let stitched = {
-                            let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                            g.as_mut().and_then(|s| s.stitcher.append_frame(frame.bgra, frame.width, frame.height))
-                        };
-                        if stitched.is_some() {
-                            let mut rc = RECT::default();
-                            let _ = GetWindowRect(hwnd, &mut rc);
-                            render_pill(hwnd, rc.left, rc.top);
-                        }
-                    }
-                }
-            }
+        WM_SCROLL_UPDATED => {
+            let mut rc = RECT::default();
+            let _ = GetWindowRect(hwnd, &mut rc);
+            render_pill(hwnd, rc.left, rc.top);
+            LRESULT(0)
+        }
+        WM_HOTKEY if wparam.0 as i32 == HK_ESC => {
+            stop_scroll_capture();
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
@@ -501,13 +548,6 @@ unsafe extern "system" fn pill_wnd_proc(
             }
             LRESULT(0)
         }
-        WM_KEYDOWN => {
-            if wparam.0 == 0x1B {
-                stop_scroll_capture();
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
         WM_CAPTURECHANGED => {
             let changed = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -523,6 +563,7 @@ unsafe extern "system" fn pill_wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            let _ = UnregisterHotKey(Some(hwnd), HK_ESC);
             let taken = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if g.as_ref().is_some_and(|s| s.pill_hwnd == hwnd.0 as isize) {
@@ -531,11 +572,10 @@ unsafe extern "system" fn pill_wnd_proc(
                     None
                 }
             };
-            if let Some(s) = taken {
-                use windows::Win32::Foundation::HWND;
-                use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, KillTimer};
-                let _ = KillTimer(Some(HWND(s.pill_hwnd as _)), TIMER_SAMPLE);
-                let _ = DestroyWindow(HWND(s.outline_hwnd as _));
+            if let Some(mut s) = taken {
+                s.stop_flag.store(true, Ordering::Release);
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(windows::Win32::Foundation::HWND(s.outline_hwnd as _));
+                drop(s.worker.take());
                 trim_working_set();
             }
             LRESULT(0)
@@ -579,23 +619,27 @@ unsafe extern "system" fn pill_wnd_proc(
             } else if action == 1 {
                 let taken = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
                 if let Some(s) = taken {
-                    use windows::Win32::Foundation::HWND;
-                    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, KillTimer};
-                    let _ = KillTimer(Some(HWND(s.pill_hwnd as _)), TIMER_SAMPLE);
-                    let _ = DestroyWindow(HWND(s.pill_hwnd as _));
-                    let _ = DestroyWindow(HWND(s.outline_hwnd as _));
-                    let (pixels, w, h) = s.stitcher.take_image();
-                    if w > 0 && h > 0 && !pixels.is_empty() {
-                        let pix_arc = Arc::new(pixels);
-                        let p2 = pix_arc.clone();
-                        let default_name = format!("Scrshot_Long_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
-                        let res = save_with_policy(&default_name, "保存长截图", image_filter_pairs(), "png", |p| {
-                            save_bgra_image(&p2, w as u32, h as u32, p)
-                        });
-                        if res.saved {
-                            let _ = set_clipboard_bgra(&pix_arc, w, h);
-                            if res.auto_saved {
-                                show_save_toast("已自动保存长截图", &res.file_path);
+                    if let Some(stitcher) = teardown_session(s) {
+                        let (pixels, w, h) = stitcher.take_image();
+                        if w > 0 && h > 0 && !pixels.is_empty() {
+                            let pix_arc = Arc::new(pixels);
+                            let p2 = pix_arc.clone();
+                            let default_name = format!("Scrshot_Long_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
+                            let res = save_with_policy(
+                                &default_name,
+                                "保存长截图",
+                                image_filter_pairs(),
+                                "png",
+                                None,
+                                |p| save_bgra_image(&p2, w as u32, h as u32, p),
+                            );
+                            if res.saved {
+                                let _ = set_clipboard_bgra(&pix_arc, w, h);
+                                if res.auto_saved {
+                                    show_save_toast("已自动保存长截图", &res.file_path);
+                                }
+                            } else if !res.error.is_empty() {
+                                show_save_toast("保存长截图失败", &res.error);
                             }
                         }
                     }
