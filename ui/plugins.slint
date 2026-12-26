@@ -1,0 +1,340 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Theme, MCard, MIconBadge, MButton, MSegmentedTabs, MStatusPill } from "theme.slint";
+
+export struct PluginRow {
+    id: string,
+    name: string,
+    category: string,
+    description: string,
+    size-display: string,
+    status-code: int, // 0=not installed, 1=downloading, 2=extracting, 3=installed, 4=failed
+    status-message: string,
+    progress: float,
+    icon-kind: int, // 0=ocr, 1=trans, 2=formula, 3=gif
+}
+
+export component PluginsPanel inherits VerticalLayout {
+    property <[string]> category-labels: ["全部", "文字识别", "离线翻译", "公式识别", "录屏扩展"];
+
+    in property <[PluginRow]> plugins: [];
+    in-out property <string> search-text: "";
+    in-out property <string> selected-category: "全部";
+    in-out property <int> category-index: 0;
+    in-out property <string> toast-msg: "";
+    in-out property <bool> toast-is-error: false;
+
+    callback filter-changed(string, string);
+    callback install-clicked(string);
+    callback cancel-clicked(string);
+    callback uninstall-clicked(string);
+    callback import-zip-clicked();
+    callback open-dir-clicked();
+    callback refresh-clicked();
+
+    spacing: 10px;
+
+    // Compact action bar: search + dir/import/refresh
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            horizontal-stretch: 1;
+            height: 34px;
+            placeholder-text: "搜索插件名称、分类或描述…";
+            text <=> root.search-text;
+            edited(t) => { root.filter-changed(t, root.selected-category); }
+        }
+        VerticalLayout {
+            alignment: center;
+            MButton {
+                label: "打开目录";
+                icon: @image-url("../resources/icons/ui/ui_folder.svg");
+                has-icon: true;
+                width: 96px;
+                height: 34px;
+                clicked => { root.open-dir-clicked(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            MButton {
+                label: "本地导入 ZIP";
+                icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                has-icon: true;
+                primary: true;
+                width: 124px;
+                height: 34px;
+                clicked => { root.import-zip-clicked(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            MButton {
+                label: "刷新";
+                icon: @image-url("../resources/icons/ui/ui_update.svg");
+                has-icon: true;
+                width: 74px;
+                height: 34px;
+                clicked => { root.refresh-clicked(); }
+            }
+        }
+    }
+
+    // Category capsule tabs
+    HorizontalLayout {
+        alignment: start;
+        MSegmentedTabs {
+            width: 440px;
+            item-min-width: 82px;
+            labels: root.category-labels;
+            current-index <=> root.category-index;
+            selected(idx) => {
+                root.selected-category = idx == 1 ? "文字识别"
+                    : idx == 2 ? "离线翻译"
+                    : idx == 3 ? "公式识别"
+                    : idx == 4 ? "录屏扩展"
+                    : "全部";
+                root.filter-changed(root.search-text, root.selected-category);
+            }
+        }
+    }
+
+    if root.toast-msg != "": Rectangle {
+        background: root.toast-is-error ? Theme.danger-soft : Theme.primary-soft;
+        border-width: 1px;
+        border-color: root.toast-is-error ? Theme.danger : Theme.card-border;
+        border-radius: 10px;
+        min-height: 32px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 14px;
+                    height: 14px;
+                    source: @image-url("../resources/icons/ui/ui_info.svg");
+                    colorize: root.toast-is-error ? Theme.danger-text : Theme.primary-soft-text;
+                    image-fit: contain;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.toast-msg;
+                color: root.toast-is-error ? Theme.danger-text : Theme.primary-soft-text;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            VerticalLayout {
+                alignment: center;
+                MButton {
+                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
+                    has-icon: true;
+                    label: "";
+                    width: 24px;
+                    height: 24px;
+                    clicked => { root.toast-msg = ""; root.toast-is-error = false; }
+                }
+            }
+        }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 10px;
+            padding-top: 4px;
+            padding-bottom: 8px;
+            padding-right: 16px;
+
+            if root.plugins.length == 0: MCard {
+                height: 180px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
+                        MIconBadge {
+                            icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                            accent: false;
+                            size: 44px;
+                            icon-size: 22px;
+                        }
+                    }
+                    Text {
+                        text: "未找到匹配的插件，请调整搜索词或切换分类";
+                        color: Theme.text-sub;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        MButton {
+                            label: "重置筛选";
+                            width: 96px;
+                            height: 32px;
+                            clicked => {
+                                root.search-text = "";
+                                root.selected-category = "全部";
+                                root.category-index = 0;
+                                root.filter-changed("", "全部");
+                            }
+                        }
+                    }
+                }
+            }
+
+            for p in root.plugins: MCard {
+                VerticalLayout {
+                    padding: 15px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            if p.icon-kind == 1: MIconBadge {
+                                icon: @image-url("../resources/icons/ui/ui_globe.svg");
+                                accent: true;
+                                size: 42px;
+                                icon-size: 20px;
+                            }
+                            if p.icon-kind == 2: MIconBadge {
+                                icon: @image-url("../resources/icons/toolbar/tool_formula.svg");
+                                accent: true;
+                                size: 42px;
+                                icon-size: 20px;
+                            }
+                            if p.icon-kind == 3: MIconBadge {
+                                icon: @image-url("../resources/icons/toolbar/tool_gif.svg");
+                                accent: true;
+                                size: 42px;
+                                icon-size: 20px;
+                            }
+                            if p.icon-kind != 1 && p.icon-kind != 2 && p.icon-kind != 3: MIconBadge {
+                                icon: @image-url("../resources/icons/toolbar/tool_ocr.svg");
+                                accent: true;
+                                size: 42px;
+                                icon-size: 20px;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: p.name;
+                                    color: Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    MStatusPill {
+                                        label: p.category;
+                                        tone: 0;
+                                    }
+                                }
+                                Text {
+                                    text: "大小 " + p.size-display;
+                                    color: Theme.text-meta;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: p.description;
+                                color: Theme.text-sub;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        VerticalLayout {
+                            min-width: 116px;
+                            max-width: 200px;
+                            spacing: 6px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: end;
+                                MStatusPill {
+                                    label: p.status-code == 3 ? "已就绪"
+                                        : p.status-code == 4 ? "安装失败"
+                                        : p.status-code == 2 ? "解压安装中"
+                                        : p.status-code == 1 ? "下载中"
+                                        : "未安装";
+                                    tone: p.status-code == 3 ? 2
+                                        : p.status-code == 4 ? 4
+                                        : (p.status-code == 1 || p.status-code == 2) ? 1
+                                        : 0;
+                                }
+                            }
+                            if p.status-message != "" && p.status-message != "未安装" && p.status-message != "已安装" && p.status-message != "已就绪": Text {
+                                text: p.status-message;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                                color: p.status-code == 3 ? Theme.success-text
+                                    : p.status-code == 4 ? Theme.danger-text
+                                    : (p.status-code == 1 || p.status-code == 2) ? Theme.primary-soft-text
+                                    : Theme.text-meta;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                if p.status-code == 0 || p.status-code == 4: MButton {
+                                    label: p.status-code == 4 ? "重试" : "下载安装";
+                                    icon: @image-url("../resources/icons/ui/ui_download.svg");
+                                    has-icon: true;
+                                    primary: true;
+                                    width: p.status-code == 4 ? 82px : 102px;
+                                    height: 30px;
+                                    clicked => { root.install-clicked(p.id); }
+                                }
+                                if p.status-code == 1: MButton {
+                                    label: "取消";
+                                    icon: @image-url("../resources/icons/ui/ui_stop.svg");
+                                    has-icon: true;
+                                    width: 78px;
+                                    height: 30px;
+                                    clicked => { root.cancel-clicked(p.id); }
+                                }
+                                if p.status-code == 3: MButton {
+                                    label: "卸载";
+                                    icon: @image-url("../resources/icons/ui/ui_trash.svg");
+                                    has-icon: true;
+                                    danger: true;
+                                    width: 78px;
+                                    height: 30px;
+                                    clicked => { root.uninstall-clicked(p.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if p.status-code == 1 || p.status-code == 2: Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface-track;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            height: 6px;
+                            border-radius: 3px;
+                            width: parent.width * Math.clamp(p.progress, 0.0, 1.0);
+                            background: Theme.primary;
+                            animate width { duration: 150ms; easing: ease-out; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

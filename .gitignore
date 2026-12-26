@@ -1,0 +1,89 @@
+# Build directories
+build/
+build-*/
+bin/
+out/
+dist/
+
+# C++ / Visual Studio / Ninja artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+*.lib
+*.a
+*.obj
+*.o
+*.ilk
+*.pdb
+*.exp
+*.res
+*.ninja
+.ninja_*
+ninja_log
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# Qt artifacts
+*.moc
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+*_autogen/
+.rcc/
+.qmake.stash
+
+# IDE and editor files
+.vs/
+*.sln
+*.vcxproj*
+.idea/
+.vscode/
+*.user
+.opencode/
+.pi/
+
+# Temporary audio and video assets
+*.wav
+*.mp3
+audio_*/
+temp_*.ps1
+media_kit/*.mp4
+media_kit/*.wav
+media_kit/audio_segments/
+__pycache__/
+*.pyc
+
+# Large OCR models and runtime
+rapidocr/
+RapidOCR-json*
+*.7z
+
+# OS generated files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Runtime portable config & logs
+/config/
+/logs/
+*.log
+
+# Offline AI models & downloaded plugin runtimes (distributed via GitHub Releases `plugins` tag)
+*.onnx
+plugins/*/models/
+plugins/ocr/
+plugins/recorder/
+plugins/scrshot-plugin-*/
+
+# Marketing / promotional media kit
+/media_kit/
+
+# Internal migration / delivery logs
+docs/CHANGE-REPORT-*.md
+docs/UPDATE-FEATURE.md

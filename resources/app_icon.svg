@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4A94FF"/>
+      <stop offset="1" stop-color="#1A54D6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="0%" r="80%">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect x="36" y="36" width="952" height="952" rx="240"/></clipPath>
+  </defs>
+  <rect x="36" y="36" width="952" height="952" rx="240" fill="url(#bg)"/>
+  <rect x="36" y="36" width="952" height="952" rx="240" fill="url(#glow)" clip-path="url(#clip)"/>
+  <rect x="38" y="38" width="948" height="948" rx="238" fill="none" stroke="#FFFFFF" stroke-opacity="0.43" stroke-width="6"/>
+  <path d="M681 338 H343 V522 H681 V706 H343" fill="none" stroke="#FFFFFF" stroke-width="72"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="809,159 836,218 896,245 836,272 809,331 782,272 722,245 782,218" fill="#FFFFFF"/>
+</svg>

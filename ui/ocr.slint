@@ -1,0 +1,416 @@
+import { ComboBox, TextEdit } from "std-widgets.slint";
+import { Theme, MCard, MButton, MStatusPill } from "theme.slint";
+
+export struct OcrBox {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+export component OcrWindow inherits Window {
+    title: "文字识别与翻译 - Scrshot";
+    icon: @image-url("../resources/app_icon_256.png");
+    preferred-width: 1040px;
+    preferred-height: 660px;
+    min-width: 840px;
+    min-height: 540px;
+    background: Theme.canvas;
+    default-font-family: "Microsoft YaHei UI";
+
+    in property <image> preview-image;
+    in property <float> img-w: 1;
+    in property <float> img-h: 1;
+    in property <[OcrBox]> boxes: [];
+    in-out property <bool> show-boxes: true;
+
+    in property <[string]> engine-names: ["Windows 原生", "RapidOCR (未安装)"];
+    in-out property <int> engine-index: 0;
+    in-out property <bool> merge-paragraphs: false;
+    in-out property <bool> remove-spaces: false;
+    in-out property <bool> is-ocr-loading: false;
+    in-out property <string> ocr-error: "";
+    in-out property <string> recognized-text: "正在识别文字中…";
+
+    in-out property <int> trans-mode-index: 0; // 0=Online, 1=Offline
+    in-out property <string> trans-badge: "国内通道";
+    in-out property <bool> trans-badge-ok: true;
+    in property <[string]> lang-pair-names: [];
+    in-out property <int> lang-pair-index: 0;
+    in-out property <bool> is-translating: false;
+    in-out property <string> trans-error: "";
+    in-out property <string> translated-text: "";
+    in property <string> trans-elapsed: "";
+
+    in property <string> stats-text: "字数: 0  |  行数: 0";
+    in property <string> fund-label: "";
+    in-out property <string> copy-orig-label: "复制原文";
+    in-out property <string> copy-trans-label: "复制译文";
+
+    callback engine-changed(int);
+    callback format-changed(bool, bool);
+    callback retry-ocr-clicked();
+    callback trans-mode-changed(int);
+    callback translate-clicked();
+    callback copy-orig-clicked(string);
+    callback copy-trans-clicked(string);
+    callback fund-clicked();
+    callback open-plugins-clicked();
+    callback close-clicked();
+
+    forward-focus: key-scope;
+    key-scope := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                root.close-clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+
+                // Left: Original image + bounding boxes
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Text {
+                            text: "原图";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        MButton {
+                            label: "识别框";
+                            width: 72px;
+                            height: 30px;
+                            checked: root.show-boxes;
+                            clicked => { root.show-boxes = !root.show-boxes; }
+                        }
+                    }
+                    MCard {
+                        vertical-stretch: 1;
+                        clip: true;
+                        Image {
+                            width: parent.width - 16px;
+                            height: parent.height - 16px;
+                            x: 8px;
+                            y: 8px;
+                            source: root.preview-image;
+                            image-fit: contain;
+                        }
+                        if root.show-boxes && root.img-w > 0 && root.img-h > 0: Rectangle {
+                            property <float> fit-s: Math.min((parent.width / 1px - 16) / root.img-w, (parent.height / 1px - 16) / root.img-h);
+                            property <float> ox: ((parent.width / 1px - root.img-w * fit-s) / 2);
+                            property <float> oy: ((parent.height / 1px - root.img-h * fit-s) / 2);
+                            for b in root.boxes: Rectangle {
+                                x: (parent.ox + b.x * parent.fit-s) * 1px;
+                                y: (parent.oy + b.y * parent.fit-s) * 1px;
+                                width: max(0px, (b.w * parent.fit-s) * 1px);
+                                height: max(0px, (b.h * parent.fit-s) * 1px);
+                                border-color: #3482FFD0;
+                                border-width: 1.5px;
+                                border-radius: 3px;
+                                background: #3482FF20;
+                            }
+                        }
+                    }
+                }
+
+                // Right: Extracted text + translation
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "提取文字";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            ComboBox {
+                                width: 178px;
+                                height: 32px;
+                                model: root.engine-names;
+                                current-index <=> root.engine-index;
+                                selected => { root.engine-changed(self.current-index); }
+                            }
+                        }
+                        if root.is-ocr-loading: VerticalLayout {
+                            alignment: center;
+                            MStatusPill { label: "识别中…"; tone: 1; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        VerticalLayout {
+                            alignment: center;
+                            MButton {
+                                label: "合并段落";
+                                width: 80px;
+                                height: 30px;
+                                checked: root.merge-paragraphs;
+                                clicked => {
+                                    root.merge-paragraphs = !root.merge-paragraphs;
+                                    root.format-changed(root.merge-paragraphs, root.remove-spaces);
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MButton {
+                                label: "清除空格";
+                                width: 80px;
+                                height: 30px;
+                                checked: root.remove-spaces;
+                                clicked => {
+                                    root.remove-spaces = !root.remove-spaces;
+                                    root.format-changed(root.merge-paragraphs, root.remove-spaces);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.ocr-error != "": Rectangle {
+                        background: Theme.danger-soft;
+                        border-width: 1px;
+                        border-color: Theme.danger;
+                        border-radius: 10px;
+                        min-height: 36px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../resources/icons/ui/ui_info.svg");
+                                    colorize: Theme.danger-text;
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.ocr-error;
+                                color: Theme.danger-text;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MButton {
+                                    label: "重试";
+                                    width: 58px;
+                                    height: 26px;
+                                    clicked => { root.retry-ocr-clicked(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.is-ocr-loading && root.ocr-error == "" && root.recognized-text == "": Rectangle {
+                        background: Theme.surface-track;
+                        border-width: 1px;
+                        border-color: Theme.card-border;
+                        border-radius: 10px;
+                        min-height: 32px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "未检测到文字，可切换识别引擎或重新截图";
+                                color: Theme.text-sub;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MButton {
+                                    label: "重新识别";
+                                    width: 74px;
+                                    height: 24px;
+                                    clicked => { root.retry-ocr-clicked(); }
+                                }
+                            }
+                        }
+                    }
+
+                    MCard {
+                        vertical-stretch: 1;
+                        clip: true;
+                        TextEdit {
+                            width: parent.width - 8px;
+                            height: parent.height - 8px;
+                            x: 4px;
+                            y: 4px;
+                            text <=> root.recognized-text;
+                            font-size: 13px;
+                        }
+                    }
+
+                    MCard {
+                        height: 232px;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: "译文对照";
+                                    color: Theme.text;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    MStatusPill {
+                                        label: root.trans-badge;
+                                        tone: root.trans-badge-ok ? 1 : 3;
+                                        clickable: !root.trans-badge-ok;
+                                        clicked => { root.open-plugins-clicked(); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    ComboBox {
+                                        width: 112px;
+                                        height: 32px;
+                                        model: ["在线通道", "离线插件"];
+                                        current-index <=> root.trans-mode-index;
+                                        selected => {
+                                            root.trans-mode-changed(self.current-index);
+                                            if !root.is-translating {
+                                                root.translate-clicked();
+                                            }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    ComboBox {
+                                        height: 32px;
+                                        model: root.lang-pair-names;
+                                        current-index <=> root.lang-pair-index;
+                                        selected => {
+                                            if !root.is-translating {
+                                                root.translate-clicked();
+                                            }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    MButton {
+                                        label: root.is-translating ? "翻译中…" : "翻译";
+                                        primary: true;
+                                        enabled: !root.is-translating && !root.is-ocr-loading && root.recognized-text != "";
+                                        width: 74px;
+                                        height: 32px;
+                                        clicked => { root.translate-clicked(); }
+                                    }
+                                }
+                            }
+                            if root.trans-error != "": Rectangle {
+                                background: Theme.danger-soft;
+                                border-radius: 8px;
+                                min-height: 28px;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    Text {
+                                        text: root.trans-error;
+                                        color: Theme.danger-text;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            TextEdit {
+                                vertical-stretch: 1;
+                                text <=> root.translated-text;
+                                font-size: 13px;
+                            }
+                            HorizontalLayout {
+                                Text {
+                                    text: root.is-translating ? "正在翻译…" : root.trans-elapsed;
+                                    color: root.is-translating ? Theme.primary-soft-text : Theme.text-meta;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                MButton {
+                                    label: root.copy-trans-label;
+                                    width: 88px;
+                                    height: 28px;
+                                    enabled: root.translated-text != "";
+                                    clicked => { root.copy-trans-clicked(root.translated-text); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom bar
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: root.stats-text;
+                    color: Theme.text-sub;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.fund-label != "": MButton {
+                    label: root.fund-label;
+                    checked: true;
+                    height: 32px;
+                    clicked => { root.fund-clicked(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                MButton {
+                    label: root.copy-orig-label;
+                    icon: @image-url("../resources/icons/ui/ui_copy.svg");
+                    has-icon: true;
+                    primary: true;
+                    width: 110px;
+                    height: 34px;
+                    enabled: root.recognized-text != "";
+                    clicked => { root.copy-orig-clicked(root.recognized-text); }
+                }
+                MButton {
+                    label: "关闭";
+                    width: 76px;
+                    height: 34px;
+                    clicked => { root.close-clicked(); }
+                }
+            }
+        }
+    }
+}

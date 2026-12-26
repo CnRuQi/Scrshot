@@ -1,16 +1,330 @@
+<div align="center">
+
+<img src="resources/app_icon_256.png" width="96" height="96" alt="Scrshot Logo" />
+
 # Scrshot
 
-Scrshot 是一款面向 Windows 的轻量截贴图、长截图、GIF 录屏、离线 OCR 与公式识别工具。
+**面向 Windows 平台的轻量、低延迟截贴图、长截图、GIF 录屏、离线 OCR 与数学公式识别工具**
 
-## 插件模型库
+基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-本仓库的 `plugins` Release 提供 Scrshot 插件中心「一键安装」所需的离线插件包：
+[![Release](https://img.shields.io/badge/Release-v2.0.2-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
+[![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
+[![UI](https://img.shields.io/badge/UI-Win32%2FDirect2D%20%2B%20Slint-41CD52.svg)](https://slint.dev/)
 
-| 插件 | 文件 |
-|---|---|
-| RapidOCR 高精度离线文字识别引擎 | `scrshot-plugin-rapidocr-engine.zip` |
-| 离线中英双向神经网络翻译扩展包 | `scrshot-plugin-translation-en-zh.zip` |
-| GIF 动态高帧率录屏扩展包 | `scrshot-plugin-gif-recorder.zip` |
-| RapidLaTeXOCR 离线数学公式识别引擎 | `scrshot-plugin-latex-ocr.zip` |
+[核心特性](#-核心特性) ·
+[下载安装](#-下载与安装) ·
+[插件模型库](#-离线插件模型库) ·
+[性能实测](#-轻量化与性能实测对比) ·
+[架构与设计](#-架构与设计体系) ·
+[使用指南](#-核心功能使用指南) ·
+[快捷键](#-常用快捷键一览) ·
+[本地构建](#-本地构建与测试) ·
+[更新日志](#-版本更新日志)
 
-在 Scrshot 的「插件中心」中点击对应插件的「一键安装」即可自动下载并解压部署。
+</div>
+
+---
+
+## ✨ 核心特性
+
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.0.2 安装包约 **8.9 MB**、便携包约 **10.5 MB**，解压目录仅 **22.58 MB**，常驻专用工作集低至 **0.90 MiB**。
+- 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
+- ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
+- 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
+- 🎬 **GIF 动态录屏**：内置原生 GIF89a 变长 LZW 录屏引擎，选区高亮边框、实时计时与自定义导出。
+- 📌 **3D 立体落影置顶贴图**：一键将截图或剪贴板图像转为置顶窗口（`F3`），配备多层柔和落影与悬浮边框，支持滚轮缩放与透明度调节。
+- ✏️ **矢量标注与单字符修图**：矩形、箭头、自由画笔、多行富文本、马赛克打码及单字符原位替换，支持 `Ctrl+Z` 撤销。
+- 🔍 **双引擎 OCR 与同图 0ms 秒切**：内置 Windows 原生 WinRT OCR 与可扩展 RapidOCR 深度离线引擎，同图结果缓存，切换引擎无需重复识别。
+- 🌐 **双轨神经机器翻译**：国内在线直连（免 Key、多通道容灾）+ 纯本地离线翻译（MarianMT / Bergamot 扩展包或本地 Ollama 大模型 `Qwen` / `DeepSeek` 端点）。
+- ∑ **数学公式识别与转换**：专属 `∑` 按钮，支持导出 LaTeX 源码、块级 Markdown 与 **MathML（Microsoft Word 中 `Ctrl+V` 直粘原生可编辑公式）**，支持云端高速通道与本地 `RapidLaTeXOCR` 离线插件。
+- 🧩 **Miuix 风格设置与插件中心**：采用 Miuix / HyperOS 胶囊分段标签与分组卡片设计，在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 常规设置」内集成无阻塞自动更新与代理配置。
+- 🌗 **深浅色主题与绿色便携**：自动跟随 Windows 深浅色主题（含系统原生标题栏）；配置与日志内聚程序目录 `config/scrshot.ini`、`logs/scrshot.log`，支持自定义保存目录、自动保存与可点击定位提示条。
+
+---
+
+## 📥 下载与安装
+
+请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.0.2** 发行包：
+
+| 发行包 | 大小 | 说明 |
+| :--- | :---: | :--- |
+| **`Scrshot-Setup-v2.0.2-windows-x64.exe`** | ~8.9 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.0.2-windows-x64.zip`** | ~10.5 MB | **绿色便携版**：免安装，解压后双击 `scrshot.exe` 即用；配置、日志与插件可随目录打包迁移 |
+| **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
+| **`version.json`** | <1 KB | 应用内自动更新元数据 |
+
+### 快速上手
+
+1. 下载并安装/解压后运行 `scrshot.exe`，程序会驻留系统托盘；
+2. 按下 `F1` 开始区域截图，按下 `F2` 一键全屏截图，按下 `F3` 将选区或剪贴板图像贴图到桌面；
+3. 右键系统托盘图标可打开「设置」，在 **常规设置 / 快捷键设置 / 插件中心** 三个标签页中完成全部配置。
+
+> 主程序开箱自带 Windows 原生 OCR、在线翻译与基础 GIF 录制能力；如需高精度离线 AI 模型，请参阅下方「离线插件模型库」。
+
+---
+
+## 🧩 离线插件模型库
+
+为保持主程序约 **10 MB** 级别的极致轻量化，重量级离线 AI 模型采用独立扩展包分发。本仓库的 **[`plugins` Release](https://github.com/CnRuQi/Scrshot/releases/tag/plugins)** 提供 Scrshot 插件中心「一键安装」所需的全部 4 个离线插件包：
+
+| 插件名称 | 扩展包文件 | 大小 | 部署目录 | 功能说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| **RapidOCR 高精度离线文字识别引擎** | [`scrshot-plugin-rapidocr-engine.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-rapidocr-engine.zip) | ~74 MB | `plugins/ocr/` | 基于 ONNX Runtime 与 PaddleOCR 的纯本地离线文字识别 |
+| **离线中英双向神经网络翻译扩展包** | [`scrshot-plugin-translation-en-zh.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip) | ~45 KB | `plugins/translation/` | 轻量级本地神经网络翻译引擎骨架与模型接入规范 |
+| **GIF 动态高帧率录屏扩展包** | [`scrshot-plugin-gif-recorder.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-gif-recorder.zip) | ~16 KB | `plugins/recorder/` | 独立录屏扩展 runner |
+| **RapidLaTeXOCR 离线数学公式识别引擎** | [`scrshot-plugin-latex-ocr.zip`](https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-latex-ocr.zip) | ~157 MB | `plugins/latex_ocr/` | 纯本地离线公式识别，输出 LaTeX / Markdown / MathML |
+
+### 安装方式
+
+1. **软件内一键安装（推荐）**：打开托盘「设置 → 插件中心」，点击目标插件右侧的 **`[ 一键安装 ]`**，自动下载并解压部署（支持全局 HTTP/SOCKS5 代理）。
+2. **本地导入 ZIP**：从上方链接手动下载 `.zip` 后，在「设置 → 插件中心」点击 **`[ 本地导入 ZIP ]`**，即时解压生效，无需重启。
+3. **手动解压部署**：将 `.zip` 解压到 Scrshot 根目录下的 `plugins/` 目录（支持标准命名目录如 `plugins/latex_ocr/` 或带包名目录），内置递归扫描器会自动识别并标记就绪。
+
+已安装的插件可在同一界面点击卸载释放磁盘空间。
+
+---
+
+## 📊 轻量化与性能实测对比
+
+从 `v2.0.0` 起全面由 C++/Qt6 重写为 **Rust + Win32/Direct2D + Slint**，与 `v1.3.2`（C++/Qt6）实测对比如下：
+
+| 指标 | v1.3.2 (C++/Qt6) | v2.0.0 (Rust + Slint) | 变化 |
+| :--- | :---: | :---: | :---: |
+| 安装包体积 | 22.85 MB | **8.88 MB** | **-61.1%** |
+| 便携 ZIP 体积 | 32.37 MB | **10.80 MB** | **-66.6%** |
+| 解压目录体积 | 77.08 MB | **22.58 MB** (0 外部 DLL) | **-70.7%** |
+| 常驻专用工作集 (`WorkingSetPrivate`) | 50.58 MB | **0.90 MiB** | **-98.2%** |
+| 常驻提交内存 (`PrivateMemorySize64`) | 69.43 MB | **2.57 MiB** | **-96.3%** |
+| 常驻工作集 (`WorkingSet64`) | 103.06 MB | **6.40 MiB** | **-93.8%** |
+| 进程句柄数 | 1,128 | **194** | **-82.8%** |
+
+> 注：以上数据为 v2.0.0 迁移验收时的实测基准；v2.0.2 发行包体积为安装包 ~8.9 MB / 便携包 ~10.5 MB。
+
+---
+
+## 🏗️ 架构与设计体系
+
+### 单二进制双进程隔离架构
+
+Scrshot 编译为单个 `scrshot.exe`，运行时按模式自动分工：
+
+```text
+scrshot.exe (常驻守护进程)
+  └─ 纯 Win32 / Direct2D / DirectWrite（零 Slint / winit 堆开销）
+       ├── 系统托盘（TaskbarCreated 自愈、新版本红点提示）
+       ├── 全局热键（F1 / F2 / F3 等）与单实例 IPC
+       └── 原生热路径：截屏遮罩 / 取色放大镜 / 矢量标注 / 置顶贴图 / 长截图 / GIF 录屏 / Toast
+
+scrshot.exe --ui <settings|plugins|ocr|formula|update|about> (按需弹窗子进程)
+  └─ Slint 1.x (Fluent + 软件渲染)
+       └── 打开即创建、关闭即退出并 100% 归还 UI 内存，绝不阻塞热键与截屏
+```
+
+### 设计规范
+
+界面遵循小米 **Miuix (HyperOS)** 风格与 **WCAG 2.2 AA** 对比度标准（色调分层、同心圆角、无系统 Emoji 全矢量 SVG 图标、浅深双色自适应）。详见：
+
+- [DESIGN.md](DESIGN.md) — 色彩 Token、圆角、排版、图标与反模式约束
+- [docs/MIUIX-UIUX-NOTES.md](docs/MIUIX-UIUX-NOTES.md) — Miuix 组件落地与验证记录
+
+### 仓库目录结构
+
+```text
+Scrshot/
+├── src/
+│   ├── main.rs            # 单二进制入口与 --ui 子进程分发
+│   ├── daemon.rs          # 托盘、热键、IPC 与更新协调守护进程
+│   ├── core/              # 配置、截图、拼接、OCR、翻译、公式、插件、代理、更新等核心逻辑
+│   ├── native_ui/         # Win32 + Direct2D 原生覆盖层、贴图、长截图、GIF 录屏与提示条
+│   └── slint_ui/          # 各 Slint 弹窗子进程宿主与业务绑定
+├── ui/                    # Slint 界面定义与 Miuix 主题组件
+├── resources/             # 应用图标（SVG/PNG/ICO）、UI/工具栏 SVG 图标与 Windows 清单
+├── installer/             # Inno Setup 6 安装脚本与简体中文语言包
+├── plugins/               # 插件元数据、规范文档与推理脚本（大模型文件托管于 plugins Release）
+├── scripts/               # 打包与发布辅助脚本
+├── tools/                 # 插件 runner 与资源上传工具
+├── openspec/              # 功能变更规格归档
+└── legacy-qt/             # v1.x C++/Qt6 历史工程归档
+```
+
+### 隐私与本地优先
+
+- 截图、矢量标注、贴图、长截图、GIF 录屏及 Windows/RapidOCR 离线识别**全程在本机完成**，不上传任何屏幕图像。
+- 在线翻译、SimpleTeX 云端公式识别、插件下载与检查更新仅在用户主动触发或开启对应选项时发起请求，且统一受全局网络代理配置管理。
+- 配置写入 `<程序目录>\config\scrshot.ini`，日志写入 `<程序目录>\logs\scrshot.log`（超过 2 MB 自动轮转），无广告、无遥测。
+
+---
+
+## 📖 核心功能使用指南
+
+### 1. 区域截图、全屏截图与动态采集
+
+- **区域截图 (`F1`)**：拖拽框选目标区域，支持四角手柄微调；完成后按 `Enter` 复制到剪贴板，或按 `Ctrl+S` 另存为 PNG/GIF/WebP/JPG/BMP。
+- **一键全屏截图 (`F2`)**：无需框选，直接捕获整个虚拟桌面（含多显示器）并复制到剪贴板；也可在托盘菜单触发。
+- **滚轮辅助长截图**：框选视口宽度后点击工具栏长截图按钮，遮罩隐去并在选区内自然向下滚动鼠标滚轮，控制胶囊实时显示拼接高度与帧数，点击 **`[ 保存 ]`** 即可导出并同步剪贴板。
+- **GIF 动态录屏**：框选区域后点击工具栏 GIF 按钮，点击 **`[ 开始录制 ]`** 开始计时，完成后点击 **`[ 停止并保存 ]`** 导出 `.gif`。
+- **独立置顶贴图 (`F3`)**：在截屏选区按 `F3` 或直接按 `F3` 贴出剪贴板图像；支持 **`滚轮`** 等比缩放、**`Ctrl + 滚轮`** 调节 10%~100% 透明度、右键呼出菜单（OCR / 复制 / 保存 / 关闭）及双击关闭。
+
+### 2. 矢量标注与单字符修图
+
+| 工具 | 快捷键 | 说明 |
+| :--- | :---: | :--- |
+| 矩形框 | `R` | 拖拽绘制矩形框，用于高亮或边框标注 |
+| 箭头 | `A` | 拖拽绘制指示箭头 |
+| 自由画笔 | `P` | 自由手绘涂鸦与圈画 |
+| 文字 | `T` | 就地输入多行富文本，设置中可切换 `Enter 提交` 或 `Ctrl+Enter 提交` |
+| 马赛克 | `M` | 拖拽涂抹敏感信息进行脱敏打码 |
+| 单字修改 | `E` | 单字符涂抹原位替换，自动融合背景色 |
+| 撤销 | `Ctrl+Z` | 撤销最近一次标注操作 |
+
+### 3. OCR 文字识别与双轨翻译
+
+1. 截取文字区域后按 **`Ctrl+O`**（或点击工具栏 OCR 按钮）打开文字识别工作台；
+2. 左侧原图对照（可开关文字定位框），右侧提取结果，顶部下拉框支持在 **`Windows 原生`** 与 **`RapidOCR (离线)`** 之间 **0ms 秒切**；
+3. 内嵌译文对照面板支持 **`在线直连 (国内高速)`** 与 **`离线插件 (纯本地)`**（含本地 Ollama `Qwen` / `DeepSeek` 自动探测），切换语言方向或模式自动触发翻译。
+
+### 4. 数学公式识别 (`∑`)
+
+1. 框选数学/物理公式区域后点击工具栏 **`∑`** 按钮；
+2. 左侧原图与右侧 300 DPI 高清渲染图同屏对照，支持一键导出：
+   - **`[ 复制 LaTeX ]`**：适用于 Overleaf 与 LaTeX 排版；
+   - **`[ 复制 Markdown ]`**：自动包裹块级 `$$ ... $$`，适配 Obsidian / Notion / Typora；
+   - **`[ 复制 Word (MathML) ]`**：写入标准 MathML XML，在 Microsoft Word 中直接 `Ctrl+V` 转为原生可编辑公式对象（OMML）。
+3. 支持免安装云端通道（可在工作台或设置页配置 [simpletex.cn](https://simpletex.cn) 免费 Token）与本地 `RapidLaTeXOCR` 离线插件双轨切换。
+
+### 5. 自定义保存路径与可点击提示条
+
+- 在 **「设置 → 常规设置 → 自定义保存文件路径」** 中指定固定目录后，截图 / 长截图 / GIF / 贴图可一键自动落盘，同名文件自动避让不覆盖，目录不可写时自动回退至保存对话框；
+- 右下角提示条在展示已保存文件路径时**支持点击直接用资源管理器高亮定位该文件**（文件已删除则回退到父目录），悬停自动暂停淡出。
+
+### 6. 网络代理与软件更新
+
+- **全局代理**：在 **「设置 → 常规设置」** 支持 **跟随系统代理 / 自定义代理（HTTP、SOCKS5，可粘贴 URL 自动解析）/ 直连**，并提供「测试连接」延迟探针，统一接管插件下载、检查更新与公式云端识别。
+- **自动更新**：在 **「设置 → 常规设置 → 软件版本与更新」** 内联检查最新版本（优先防缓存重定向解析，规避 GitHub API 匿名限流），后台发现新版本时仅在托盘图标显示小红点与提示文字，绝不弹窗打扰；支持在保护目录（如 Program Files）下按需触发 UAC 提权替换，并保护 `plugins` / `config` / `logs` 目录。
+
+---
+
+## ⌨️ 常用快捷键一览
+
+| 场景 | 功能操作 | 默认快捷键 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **全局** | 开始截屏 | `F1` | 唤醒全景截屏遮罩与取色放大镜 |
+| **全局** | 一键全屏截图 | `F2` | 直接捕获整个虚拟桌面并复制到剪贴板 |
+| **全局** | 桌面贴图 | `F3` | 截屏时贴图选区 / 否则将剪贴板图像贴图 |
+| **截屏** | 辅助滚动长截图 | 工具栏长截图按钮 | 视口内滚轮穿透滚动拼接长图 |
+| **截屏** | GIF 动态录屏 | 工具栏 GIF 按钮 | 框选区域录制并导出动画 GIF |
+| **截屏** | 提取文字 (OCR) | `Ctrl+O` | 识别选区文字并开启双轨翻译对照 |
+| **截屏** | 数学公式识别 | 工具栏 `∑` 按钮 | 提取公式为 LaTeX / Markdown / MathML |
+| **截屏** | 全屏选择 | `Ctrl+A` | 一键选中整个屏幕区域 |
+| **截屏** | 撤销标注 | `Ctrl+Z` | 撤销最近一次标注图元 |
+| **截屏** | 选区贴图 | `F3` | 将当前选区转为 3D 立体落影贴图 |
+| **截屏** | 完成截屏 | `Enter` | 合成标注并复制到剪贴板后退出 |
+| **截屏** | 保存到文件 | `Ctrl+S` | 另存为 PNG / GIF / WebP / JPG / BMP |
+| **截屏** | 取消截屏 | `Esc` | 放弃当前截屏 |
+| **标注** | 矩形 / 箭头 / 画笔 | `R` / `A` / `P` | 切换标注工具 |
+| **标注** | 文字 / 马赛克 / 单字修改 | `T` / `M` / `E` | 切换标注工具 |
+| **贴图** | 识别图中文字 | `Ctrl+O` | 对当前贴图进行 OCR 与翻译 |
+| **贴图** | 调节透明度 | `Ctrl + 滚轮` | 10% ~ 100% 动态调节 |
+| **贴图** | 等比缩放 | `滚轮` | 以鼠标为中心平滑缩放 |
+| **贴图** | 关闭贴图 | `Esc` / 双击 | 销毁并关闭贴图窗口 |
+
+> 所有全局快捷键均可在 **「设置 → 快捷键设置」** 中自由录制与自定义。
+
+---
+
+## 🛠️ 本地构建与测试
+
+> 旧版 C++/Qt6 工程已完整归档至 [`legacy-qt/`](legacy-qt/) 目录，仓库根目录为 Rust v2 工程。
+
+### 环境依赖
+
+- **操作系统**：Windows 10 1809 及以上 / Windows 11 (x64)
+- **Rust 工具链**：`rustc` / `cargo`（`x86_64-pc-windows-gnu`，含 MinGW-W64 `gcc` 与 `windres`）
+- **核心依赖**：`windows-rs` 0.61（Win32 / Direct2D / DirectWrite / WinRT OCR）、`Slint` 1.x（`renderer-software` + `backend-winit`）
+- **打包工具（可选）**：Python 3、Inno Setup 6（`ISCC.exe`）
+
+### 常用命令
+
+```bash
+# 运行全部单元测试
+cargo test
+
+# 静态检查（严格零告警）
+cargo clippy --all-targets -- -D warnings
+
+# 编译 Release 单文件（输出 target/release/scrshot.exe）
+cargo build --release
+
+# 准备 dist/scrshot 并编译 Inno Setup 安装包
+python scripts/package_installer.py --skip-build
+```
+
+---
+
+## 📝 版本更新日志
+
+### v2.0.2 (2026-12-25)
+- **修复检查更新假死（未响应）**：优先请求防缓存 `/releases/latest` 网页重定向解析最新 tag，再拉取绑定该 tag 的不可变 `version.json`（零 GitHub API 限流，避免 CDN 缓存返回旧版本）；守护进程增加 `UPDATE_CHECK_IN_FLIGHT` 防并发守卫并移除阻塞式 `MessageBoxW`，结果改为在设置页内联展示。
+- **修复点击「重启并更新」后设置界面仍在与更新失败**：`WM_IPC_QUIT_FOR_UPDATE` 退出前主动终止非 `update` UI 子进程释放文件句柄；重写更新批处理脚本（等待旧 PID 上限 5 秒、按精确路径清理同目录残留、`%TEMP%\scrshot_updater_last.log` 日志记录与 `copy /Y` 兜底覆盖）；`update.rs` 缺失 `--parent-pid` 时自动反查守护进程 PID。
+- **精简托盘菜单并整合插件中心**：移除托盘菜单独立「插件中心...」「检查更新...」项（保留新版本红点与 tooltip 提示）；将 `ui/plugins.slint` 重构为 `PluginsPanel` 作为「设置」第 3 标签页（兼容 `--ui plugins` 参数直达）。
+
+### v2.0.1 (2026-12-25)
+- **修复自动保存提示条偶发黑边与阴影裁切**：边框改用柔和 `pal.card_border` 向内缩进描边，阴影改为固定 8 步柔化并留足底边余量，绘制前清零 DIB 缓冲区、禁用 DWM 非客户区边框并先以 `alpha=0` 更新分层窗口再显示。
+- **新增点击提示条打开文件位置**：副标题为现有文件或目录时启用真实 Win32 消息循环，显示手型光标与「点击打开位置 ›」，悬停暂停淡出，左键调用 `explorer.exe /select,"<path>"` 高亮定位，右键关闭；非文件路径提示继续保持点击穿透。
+- **版本号收敛**：同步更新 `Cargo.toml`、`resources/app.rc`、`installer/scrshot.iss` 及 Slint 默认版本至 `2.0.1`，清理 `formula.rs` / `ocr.rs` 硬编码版本号。
+
+### v2.0.0 (2026-12-25)
+- **Rust + Win32/Direct2D + Slint 全面重写**：完整替代原 C++/Qt6 实现（旧代码归档至 `legacy-qt/`），采用守护进程 + 按需 UI 子进程双模式架构。
+- **体积与内存大幅下降**：安装包 `22.85 MB → 8.88 MB`（-61.1%），便携包 `32.37 MB → 10.80 MB`（-66.6%），解压目录 `77.08 MB → 22.58 MB`（-70.7%，0 外部 DLL），常驻专用工作集 `50.58 MB → 0.90 MiB`（-98.2%），句柄数 `1,128 → 194`（-82.8%）。
+- **稳定性加固与 Miuix / HyperOS 精修**：管道持续抽干防死锁、配置原子保存、剪贴板重试、Zip Slip 防护与体积上限、托盘 `TaskbarCreated` 自愈；全部弹窗升级 Miuix 组件与 WCAG 2.2 AA 对比度，内置全套 SVG 矢量图标；更新检查改为防限流三层通道。
+- **完全兼容与协议升级**：100% 兼容旧版 `config/scrshot.ini` 与 4 个离线插件 ZIP；开源许可协议变更为 **GNU GPL v3.0**（`GPL-3.0-only`）。
+
+<details>
+<summary><b>查看 v1.x (C++/Qt6 时期) 历史更新日志</b></summary>
+
+#### v1.3.2 (2026-12-25)
+- 修复常规设置页「软件版本与更新」卡片错位遮挡问题。
+- 将「设置」「关于」「检查更新」统一改为非模态单例，防止阻塞全局截屏与焦点丢失。
+- 新增用户级开机自启动与静默启动（`--silent` / `-s`）开关，默认关闭。
+
+#### v1.3.1 (2026-12-25)
+- 自动更新支持在 Program Files 等保护目录按需请求 UAC 提权执行替换，保护 `plugins` / `config` / `logs` 目录。
+
+#### v1.3.0 (2026-12-25)
+- 新版本提醒改为托盘小红点 + 菜单文案标记，不再弹窗打扰。
+- 修复插件下载超时失败（HTTP/1.1 直连与 60 秒无数据看门狗）。
+
+#### v1.2.2 (2026-12-25)
+- 新增「检查更新」功能与设置页版本更新卡片；安装器安装前自动关闭运行中的实例。
+
+#### v1.2.1 (2026-10-21)
+- 彻底修复多显示器混合缩放下的截屏错位、缩进与黑边问题，统一物理像素 1:1 合成。
+- 新增自定义保存目录一键自动保存、保存提示浮层及 `logs\scrshot.log` 运行日志落盘。
+- 全面绿色便携化改造，配置与日志内聚程序目录。
+
+#### v1.2.0 (2026-10-14)
+- 新增 `F2` 一键全屏截图、自定义保存路径与自动记忆上次位置、全局网络代理统一管理。
+- 新增 `∑` 数学公式识别与 Word MathML 直粘、深色主题 DWM 原生标题栏适配、OCR 异步生命周期防崩溃修复。
+- 常规设置采用卡片与滚动视口重构，文字标注支持多行排版与自定义回车规则。
+
+#### v1.1.2 (2026-10-11)
+- 优化 4K / 高 DPI 次像素抗锯齿渲染，增强插件多层级嵌套目录递归扫描。
+
+#### v1.1.1 (2026-10-10)
+- 长截图全面重构（1:1 物理像素拼接 + 全重叠 MSE 对齐 + 鼠标穿透滚动）。
+- GIF 动态录屏可视化交互升级、贴图 3D 立体落影、文字标注基线对齐修复。
+
+#### v1.1.0 (2026-10-09)
+- 引入可插拔插件中心解耦离线模型，安装包由 96 MB 降至 21.46 MB。
+- 升级双轨智能翻译与 OCR 引擎结果缓存秒切，更换全新品牌图标。
+
+</details>
+
+---
+
+## 📄 开源许可协议
+
+本项目自 v2.0.0 起采用 **[GNU GPL v3.0 许可协议](LICENSE)**（`GPL-3.0-only`）开源。详情请参阅仓库根目录下的 [LICENSE](LICENSE) 文件。

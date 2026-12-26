@@ -1,0 +1,688 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    in-out property <bool> dark: false;
+
+    public function sync-palette(is-dark: bool) {
+        root.dark = is-dark;
+        Palette.color-scheme = is-dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // Miuix / HyperOS 3-layer semantic tokens
+    out property <color> canvas: dark ? #0D0D0F : #F7F7F7;
+    out property <color> card: dark ? #1C1C1E : #FFFFFF;
+    out property <color> card-border: dark ? #2C2C30 : #EAEAEF;
+    out property <color> surface-track: dark ? #17171A : #ECECF0;
+    out property <color> control: dark ? #262629 : #F0F0F3;
+    out property <color> control-hover: dark ? #323236 : #E5E5EA;
+    out property <color> control-pressed: dark ? #3B3B40 : #DCDCE2;
+    out property <color> control-border: dark ? #70707A : #85858E;
+    out property <color> divider: dark ? #2C2C30 : #EBEBEF;
+    out property <color> row-hover: dark ? #FFFFFF0A : #00000006;
+    out property <color> row-pressed: dark ? #FFFFFF12 : #0000000C;
+
+    out property <color> text: dark ? #F2F2F5 : #1A1A1A;
+    out property <color> text-sub: dark ? #A0A0A8 : #5F5F66;
+    out property <color> text-meta: dark ? #8E8E98 : #6A6A72;
+
+    out property <color> primary: dark ? #256CE0 : #246FE6;
+    out property <color> primary-hover: dark ? #1E5CC4 : #1C5ECC;
+    out property <color> primary-pressed: dark ? #184DA8 : #164EB0;
+    out property <color> primary-soft: dark ? #1A2B48 : #EBF3FF;
+    out property <color> primary-soft-text: dark ? #7DB4FF : #1D66DB;
+
+    out property <color> success: dark ? #34C782 : #1AAD6E;
+    out property <color> success-soft: dark ? #133325 : #E8F8F0;
+    out property <color> success-text: dark ? #4CD995 : #0F7A4D;
+
+    out property <color> warning: dark ? #F5A623 : #E88B00;
+    out property <color> warning-soft: dark ? #362812 : #FFF4E5;
+    out property <color> warning-text: dark ? #F5B84B : #9C5300;
+
+    out property <color> danger: dark ? #F25C58 : #E53935;
+    out property <color> danger-hover: dark ? #E04844 : #D32F2F;
+    out property <color> danger-soft: dark ? #3A1B1C : #FDECEC;
+    out property <color> danger-text: dark ? #FF8582 : #B91C1C;
+}
+
+export component MCard inherits Rectangle {
+    background: Theme.card;
+    border-color: Theme.card-border;
+    border-width: 1px;
+    border-radius: 16px;
+}
+
+export component MSectionHeader inherits HorizontalLayout {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> accent: false;
+
+    padding-left: 6px;
+    padding-right: 4px;
+    spacing: 6px;
+    alignment: start;
+
+    if root.has-icon: VerticalLayout {
+        alignment: center;
+        Image {
+            width: 14px;
+            height: 14px;
+            source: root.icon;
+            colorize: root.accent ? Theme.primary-soft-text : Theme.text-meta;
+            image-fit: contain;
+        }
+    }
+
+    Text {
+        text: root.label;
+        color: root.accent ? Theme.primary-soft-text : Theme.text-meta;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+export component MInsetDivider inherits HorizontalLayout {
+    in property <length> inset-left: 50px;
+    in property <length> inset-right: 0px;
+
+    height: 1px;
+    padding-left: root.inset-left;
+    padding-right: root.inset-right;
+
+    Rectangle {
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+export component MStatusPill inherits Rectangle {
+    in property <string> label;
+    in property <int> tone: 0; // 0=neutral, 1=primary, 2=success, 3=warning, 4=danger
+    in property <bool> clickable: false;
+    callback clicked();
+
+    height: 22px;
+    border-radius: 11px;
+    background: root.tone == 1 ? Theme.primary-soft
+        : root.tone == 2 ? Theme.success-soft
+        : root.tone == 3 ? Theme.warning-soft
+        : root.tone == 4 ? Theme.danger-soft
+        : Theme.control;
+    border-width: root.tone == 0 ? 1px : 0px;
+    border-color: Theme.control-border;
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: root.label;
+            color: root.tone == 1 ? Theme.primary-soft-text
+                : root.tone == 2 ? Theme.success-text
+                : root.tone == 3 ? Theme.warning-text
+                : root.tone == 4 ? Theme.danger-text
+                : Theme.text-sub;
+            font-size: 11px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.clickable: fs := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+        if fs.has-focus: Rectangle {
+            x: -2px;
+            y: -2px;
+            width: parent.width + 4px;
+            height: parent.height + 4px;
+            border-radius: 13px;
+            border-width: 2px;
+            border-color: Theme.primary;
+            background: transparent;
+        }
+    }
+}
+
+export component MIconBadge inherits Rectangle {
+    in property <image> icon;
+    in property <bool> accent: true;
+    in property <length> size: 36px;
+    in property <length> icon-size: 18px;
+
+    width: root.size;
+    height: root.size;
+    border-radius: 10px;
+    background: root.accent ? Theme.primary-soft : Theme.control;
+
+    Image {
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: root.accent ? Theme.primary-soft-text : Theme.text;
+        image-fit: contain;
+    }
+}
+
+export component MButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <bool> checked: false;
+    callback clicked();
+
+    property <color> fg: !root.enabled ? Theme.text-meta
+        : root.primary ? #FFFFFF
+        : root.danger ? ((ta.has-hover || ta.pressed) ? #FFFFFF : Theme.danger-text)
+        : root.checked ? Theme.primary-soft-text
+        : Theme.text;
+
+    min-height: 24px;
+    min-width: 24px;
+    border-radius: 10px;
+    border-width: root.primary || root.danger ? 0px : 1px;
+    border-color: !root.enabled ? Theme.card-border
+        : root.checked ? Theme.primary
+        : Theme.control-border;
+    background: !root.enabled ? Theme.control
+        : root.primary ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
+        : root.danger ? (ta.pressed ? Theme.danger-hover : (ta.has-hover ? Theme.danger : Theme.danger-soft))
+        : root.checked ? (ta.pressed ? Theme.primary-soft : Theme.primary-soft)
+        : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : Theme.control));
+
+    animate background { duration: 120ms; easing: ease-out; }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            padding-left: root.label == "" ? 0px : (root.has-icon ? 10px : 12px);
+            padding-right: root.label == "" ? 0px : (root.has-icon ? 10px : 12px);
+            spacing: root.label == "" ? 0px : 6px;
+            alignment: center;
+
+            if root.has-icon: VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 14px;
+                    height: 14px;
+                    source: root.icon;
+                    colorize: root.fg;
+                    image-fit: contain;
+                }
+            }
+
+            if root.label != "": Text {
+                text: root.label;
+                color: root.fg;
+                font-size: 12.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    if fs.has-focus && root.enabled: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 12px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: transparent;
+    }
+}
+
+export component MCheckBox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> wrap-text: false;
+    callback toggled(bool);
+
+    min-height: 24px;
+    background: transparent;
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 5px;
+                    border-width: root.checked ? 1px : 1.5px;
+                    border-color: !root.enabled ? Theme.card-border
+                        : root.checked ? (ta.pressed ? Theme.primary-pressed : Theme.primary)
+                        : (ta.has-hover ? Theme.primary : Theme.control-border);
+                    background: !root.enabled ? Theme.control
+                        : root.checked ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
+                        : (ta.pressed ? Theme.control-pressed : Theme.card);
+
+                    animate background { duration: 120ms; easing: ease-out; }
+
+                    if root.checked: Image {
+                        width: 12px;
+                        height: 12px;
+                        x: 3px;
+                        y: 3px;
+                        source: @image-url("../resources/icons/ui/ui_check.svg");
+                        colorize: !root.enabled ? Theme.text-meta : #FFFFFF;
+                        image-fit: contain;
+                    }
+
+                    if fs.has-focus && root.enabled: Rectangle {
+                        x: -3px;
+                        y: -3px;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 8px;
+                        border-width: 2px;
+                        border-color: Theme.primary;
+                        background: transparent;
+                    }
+                }
+            }
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.text : Theme.text-meta;
+                font-size: 12.5px;
+                font-weight: 400;
+                vertical-alignment: center;
+                wrap: root.wrap-text ? word-wrap : no-wrap;
+            }
+        }
+
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+    }
+}
+
+export component MSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: root.checked ? 0px : 1px;
+    border-color: !root.enabled ? Theme.card-border : Theme.control-border;
+    background: !root.enabled ? Theme.control
+        : root.checked ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
+        : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : (Theme.dark ? Theme.surface-track : #D8D8E0)));
+
+    animate background { duration: 180ms; easing: ease-out; }
+
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        y: 2px;
+        x: root.checked ? 22px : 2px;
+        border-radius: 10px;
+        background: !root.enabled ? (Theme.dark ? #6E6E76 : #EAEAEF) : #FFFFFF;
+        border-width: root.checked ? 0px : 1px;
+        border-color: #00000018;
+
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            return reject;
+        }
+
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+    }
+
+    if fs.has-focus && root.enabled: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: transparent;
+    }
+}
+
+export component MSwitchRow inherits Rectangle {
+    in property <string> title;
+    in property <string> desc: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> icon-accent: false;
+    in property <bool> indent-without-icon: false;
+    in property <bool> compact: false;
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    border-radius: 10px;
+    background: !root.enabled ? transparent
+        : ta.pressed ? Theme.row-pressed
+        : ta.has-hover ? Theme.row-hover
+        : transparent;
+
+    animate background { duration: 120ms; easing: ease-out; }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            padding-left: root.has-icon ? 0px : (root.indent-without-icon ? 50px : 0px);
+            padding-right: 4px;
+            padding-top: root.compact ? 6px : 10px;
+            padding-bottom: root.compact ? 6px : 10px;
+            spacing: 14px;
+
+            if root.has-icon: VerticalLayout {
+                alignment: center;
+                MIconBadge {
+                    icon: root.icon;
+                    accent: root.icon-accent;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.title;
+                    color: root.enabled ? Theme.text : Theme.text-meta;
+                    font-size: root.compact ? 12.5px : 13px;
+                    font-weight: root.compact ? 400 : 600;
+                    wrap: word-wrap;
+                }
+                if root.desc != "": Text {
+                    text: root.desc;
+                    color: root.enabled ? Theme.text-sub : Theme.text-meta;
+                    font-size: 11.5px;
+                    wrap: word-wrap;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 44px;
+                    height: 24px;
+                    border-radius: 12px;
+                    border-width: root.checked ? 0px : 1px;
+                    border-color: !root.enabled ? Theme.card-border : Theme.control-border;
+                    background: !root.enabled ? Theme.control
+                        : root.checked ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
+                        : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : (Theme.dark ? Theme.surface-track : #D8D8E0)));
+
+                    animate background { duration: 180ms; easing: ease-out; }
+
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        y: 2px;
+                        x: root.checked ? 22px : 2px;
+                        border-radius: 10px;
+                        background: !root.enabled ? (Theme.dark ? #6E6E76 : #EAEAEF) : #FFFFFF;
+                        border-width: root.checked ? 0px : 1px;
+                        border-color: #00000018;
+
+                        animate x { duration: 180ms; easing: ease-out; }
+                    }
+                }
+            }
+        }
+
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+    }
+
+    if fs.has-focus && root.enabled: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 12px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: transparent;
+    }
+}
+
+export component MSegmentedTabs inherits Rectangle {
+    in property <[string]> labels: [];
+    in-out property <int> current-index: 0;
+    in property <length> item-min-width: 78px;
+    callback selected(int);
+
+    property <int> count: max(root.labels.length, 1);
+    property <int> safe-index: root.current-index < 0 ? 0 : (root.current-index >= root.count ? root.count - 1 : root.current-index);
+    property <length> inner-w: max(0px, self.width - 6px);
+    property <length> seg-w: self.inner-w / root.count;
+
+    height: 36px;
+    min-width: root.count * root.item-min-width + 6px;
+    border-radius: 18px;
+    background: Theme.surface-track;
+    border-width: 1px;
+    border-color: Theme.card-border;
+
+    // Elevated sliding active pill (concentric radius: 18 - 3 = 15)
+    Rectangle {
+        x: 3px + root.safe-index * root.seg-w;
+        y: 3px;
+        width: root.seg-w;
+        height: parent.height - 6px;
+        border-radius: 15px;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.card-border;
+
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        key-pressed(ev) => {
+            if ev.text == Key.LeftArrow {
+                if root.safe-index > 0 {
+                    root.current-index = root.safe-index - 1;
+                    root.selected(root.current-index);
+                }
+                return accept;
+            }
+            if ev.text == Key.RightArrow {
+                if root.safe-index + 1 < root.labels.length {
+                    root.current-index = root.safe-index + 1;
+                    root.selected(root.current-index);
+                }
+                return accept;
+            }
+            if ev.text == Key.Home && root.labels.length > 0 {
+                root.current-index = 0;
+                root.selected(0);
+                return accept;
+            }
+            if ev.text == Key.End && root.labels.length > 0 {
+                root.current-index = root.labels.length - 1;
+                root.selected(root.current-index);
+                return accept;
+            }
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.selected(root.safe-index);
+                return accept;
+            }
+            return reject;
+        }
+
+        for lbl[i] in root.labels: Rectangle {
+            x: 3px + i * root.seg-w;
+            y: 3px;
+            width: root.seg-w;
+            height: parent.height - 6px;
+            border-radius: 15px;
+            background: i != root.safe-index && seg-ta.has-hover ? Theme.row-hover : transparent;
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: lbl;
+                color: i == root.safe-index ? Theme.primary-soft-text : Theme.text-sub;
+                font-size: 12.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            seg-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.current-index = i;
+                    root.selected(i);
+                }
+            }
+        }
+    }
+
+    if fs.has-focus: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 20px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: transparent;
+    }
+}
+
+export component MTabButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 14px;
+    background: active ? Theme.primary-soft : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : transparent));
+
+    animate background { duration: 120ms; easing: ease-out; }
+
+    fs := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Space || ev.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.primary-soft-text : Theme.text-sub;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    if fs.has-focus: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: 16px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        background: transparent;
+    }
+}

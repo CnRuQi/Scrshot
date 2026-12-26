@@ -1,0 +1,117 @@
+import { Theme, MCard, MButton, MStatusPill } from "theme.slint";
+
+export component AboutWindow inherits Window {
+    title: "关于 Scrshot";
+    icon: @image-url("../resources/app_icon_256.png");
+    preferred-width: 440px;
+    preferred-height: 360px;
+    min-width: 400px;
+    min-height: 330px;
+    background: Theme.canvas;
+    default-font-family: "Microsoft YaHei UI";
+
+    in property <string> app-version: "2.0.2";
+    in property <image> app-icon;
+    callback ok-clicked();
+
+    forward-focus: key-scope;
+    key-scope := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Escape || ev.text == Key.Return {
+                root.ok-clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            MCard {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                width: 52px;
+                                height: 52px;
+                                source: root.app-icon;
+                                image-fit: contain;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: "Scrshot";
+                                    color: Theme.text;
+                                    font-size: 18px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    MStatusPill {
+                                        label: "v" + root.app-version;
+                                        tone: 1;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "轻量、低延迟的 Windows 截贴图与离线 OCR 工具\nRust + Win32/Direct2D + Slint";
+                                color: Theme.text-sub;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.divider; }
+
+                    Text {
+                        text: "本地优先";
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: "截图、标注与离线 OCR 全程在本机完成，不上传任何屏幕内容。弹窗按需启动、关闭即销毁释放内存。";
+                        color: Theme.text-sub;
+                        font-size: 12.5px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { height: 1px; background: Theme.divider; }
+
+                    Text {
+                        text: "开源许可协议：GNU GPL v3.0\nCopyright © 2026 Scrshot. All rights reserved.";
+                        color: Theme.text-meta;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                MButton {
+                    label: "确定";
+                    primary: true;
+                    width: 96px;
+                    height: 36px;
+                    clicked => { root.ok-clicked(); }
+                }
+            }
+        }
+    }
+}

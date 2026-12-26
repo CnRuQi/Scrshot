@@ -1,0 +1,245 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, MCard, MIconBadge, MButton, MStatusPill } from "theme.slint";
+
+export component UpdateWindow inherits Window {
+    title: "检查更新 - Scrshot";
+    icon: @image-url("../resources/app_icon_256.png");
+    preferred-width: 560px;
+    preferred-height: 500px;
+    min-width: 480px;
+    min-height: 420px;
+    background: Theme.canvas;
+    default-font-family: "Microsoft YaHei UI";
+
+    in property <string> current-version: "2.0.2";
+    in property <string> remote-version: "";
+    in property <bool> can-update: false;
+    in property <string> asset-name: "";
+    in property <string> size-mb: "0.0";
+    in property <string> release-notes: "";
+    in-out property <bool> show-confirm: false;
+    in-out property <bool> is-downloading: false;
+    in-out property <bool> is-downloaded: false;
+    in-out property <float> progress: 0.0;
+    in-out property <string> progress-status: "";
+    in-out property <string> error-text: "";
+
+    callback open-github();
+    callback cancel-clicked();
+    callback start-update();
+    callback confirm-download();
+    callback restart-and-update();
+
+    forward-focus: key-scope;
+    key-scope := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                if root.show-confirm {
+                    root.show-confirm = false;
+                } else {
+                    root.cancel-clicked();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    MIconBadge {
+                        icon: @image-url("../resources/icons/ui/ui_update.svg");
+                        accent: true;
+                        size: 40px;
+                        icon-size: 20px;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: root.remote-version != "" ? ("发现新版本 Scrshot v" + root.remote-version) : "检查更新 - Scrshot";
+                            color: Theme.text;
+                            font-size: 18px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MStatusPill {
+                                label: root.is-downloaded ? "已下载就绪"
+                                    : root.is-downloading ? "正在下载"
+                                    : root.error-text != "" ? "更新出错"
+                                    : (root.remote-version != "" && root.can-update) ? "有新版本"
+                                    : root.remote-version != "" ? "无直链包"
+                                    : "已是最新";
+                                tone: root.is-downloaded ? 2
+                                    : root.is-downloading ? 1
+                                    : root.error-text != "" ? 4
+                                    : (root.remote-version != "" && root.can-update) ? 1
+                                    : root.remote-version != "" ? 3
+                                    : 2;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.remote-version != ""
+                            ? ("当前已安装 v" + root.current-version + "  →  最新版本 v" + root.remote-version + "  ·  更新包 " + root.size-mb + " MB")
+                            : ("当前已安装 v" + root.current-version + "（已是最新版本）");
+                        color: Theme.text-sub;
+                        font-size: 12.5px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "下载源：GitHub · CnRuQi/Scrshot";
+                        color: Theme.primary-soft-text;
+                        font-size: 12px;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-github(); }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "更新日志";
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+            }
+
+            MCard {
+                vertical-stretch: 1;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 14px;
+                        padding-right: 18px;
+                        Text {
+                            text: root.release-notes != "" ? root.release-notes : "暂无更新说明。";
+                            color: root.release-notes != "" ? Theme.text : Theme.text-meta;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            if root.is-downloading || root.is-downloaded || root.error-text != "": VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.surface-track;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        height: 8px;
+                        border-radius: 4px;
+                        width: parent.width * Math.clamp(root.progress, 0.0, 1.0);
+                        background: root.error-text != "" ? Theme.danger : (root.is-downloaded ? Theme.success : Theme.primary);
+                        animate width { duration: 150ms; easing: ease-out; }
+                    }
+                }
+                Text {
+                    text: root.error-text != "" ? root.error-text : root.progress-status;
+                    color: root.error-text != "" ? Theme.danger-text : (root.is-downloaded ? Theme.success-text : Theme.text-sub);
+                    font-size: 12px;
+                    font-weight: root.error-text != "" || root.is-downloaded ? 600 : 400;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                MButton {
+                    label: "打开 GitHub 发布页";
+                    width: 148px;
+                    height: 36px;
+                    clicked => { root.open-github(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                MButton {
+                    label: root.is-downloading ? "取消下载" : "稍后提醒";
+                    width: 92px;
+                    height: 36px;
+                    clicked => { root.cancel-clicked(); }
+                }
+                MButton {
+                    label: root.is-downloaded ? "重启并更新" : (root.is-downloading ? "下载中…" : "立即更新");
+                    primary: true;
+                    enabled: root.is-downloaded || (!root.is-downloading && root.remote-version != "" && root.can-update);
+                    width: 112px;
+                    height: 36px;
+                    clicked => {
+                        if root.is-downloaded {
+                            root.restart-and-update();
+                        } else {
+                            root.start-update();
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.show-confirm: Rectangle {
+            background: #00000080;
+            TouchArea {}
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    MCard {
+                        width: 400px;
+                        border-radius: 20px;
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 12px;
+                            Text {
+                                text: "确认下载更新";
+                                color: Theme.text;
+                                font-size: 16px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "下载源：GitHub（CnRuQi/Scrshot）\n更新包：" + root.asset-name + "（" + root.size-mb + " MB）\n\n下载完成后点击「重启并更新」即可自动升级（若位于 Program Files 会请求管理员授权）。";
+                                color: Theme.text-sub;
+                                font-size: 12.5px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 10px;
+                                MButton {
+                                    label: "取消";
+                                    width: 76px;
+                                    height: 34px;
+                                    clicked => { root.show-confirm = false; }
+                                }
+                                MButton {
+                                    label: "开始下载";
+                                    primary: true;
+                                    width: 92px;
+                                    height: 34px;
+                                    clicked => {
+                                        root.show-confirm = false;
+                                        root.confirm-download();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
