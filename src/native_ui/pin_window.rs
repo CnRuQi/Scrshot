@@ -175,9 +175,9 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
     let mut canvas = vec![0u8; canvas_len];
     let corner_r = 10.0f32.min((content_w.min(content_h) as f32) * 0.25);
     let base_shadow_a = if dark { 38.0f32 } else { 24.0f32 };
-    let border_rgb = if hovered { pal.primary } else { pal.control_border };
+    let border_rgb = if hovered { pal.primary } else { pal.card_border };
     let (br, bg, bb) = (((border_rgb >> 16) & 0xFF) as f32, ((border_rgb >> 8) & 0xFF) as f32, (border_rgb & 0xFF) as f32);
-    let border_a = if hovered { 240.0 / 255.0 } else { 210.0 / 255.0 };
+    let border_a = if hovered { 0.94 } else { 0.85 };
     let border_w = if hovered { 1.6f32 } else { 1.0f32 };
     let hl_a = if dark { 32.0 / 255.0 } else { 88.0 / 255.0 };
 

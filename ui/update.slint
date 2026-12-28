@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, MCard, MIconBadge, MButton, MStatusPill } from "theme.slint";
+import { Theme, MCard, MIconBadge, MButton, MLinkButton, MStatusPill, MSectionHeader } from "theme.slint";
 
 export component UpdateWindow inherits Window {
     title: "检查更新 - Scrshot";
@@ -11,7 +11,7 @@ export component UpdateWindow inherits Window {
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> current-version: "2.1.4";
+    in property <string> current-version: "2.1.5";
     in property <string> remote-version: "";
     in property <bool> can-update: false;
     in property <string> asset-name: "";
@@ -41,14 +41,24 @@ export component UpdateWindow inherits Window {
                 }
                 return accept;
             }
+            if ev.text == Key.Return && root.show-confirm {
+                root.show-confirm = false;
+                root.confirm-download();
+                return accept;
+            }
             return reject;
         }
 
         VerticalLayout {
-            padding: 22px;
-            spacing: 12px;
+            padding: 0px;
+            spacing: 0px;
 
+            // Header
             HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 18px;
+                padding-bottom: 12px;
                 spacing: 12px;
                 VerticalLayout {
                     alignment: center;
@@ -67,9 +77,9 @@ export component UpdateWindow inherits Window {
                         spacing: 8px;
                         alignment: start;
                         Text {
-                            text: root.remote-version != "" ? ("发现新版本 Scrshot v" + root.remote-version) : "检查更新 - Scrshot";
+                            text: root.remote-version != "" ? ("发现新版本 Scrshot v" + root.remote-version) : "检查更新";
                             color: Theme.text;
-                            font-size: 18px;
+                            font-size: 17px;
                             font-weight: 700;
                             vertical-alignment: center;
                         }
@@ -99,92 +109,114 @@ export component UpdateWindow inherits Window {
                         font-size: 12.5px;
                         wrap: word-wrap;
                     }
-                    Text {
-                        text: "下载源：GitHub · CnRuQi/Scrshot";
-                        color: Theme.primary-soft-text;
-                        font-size: 12px;
-                        TouchArea {
-                            mouse-cursor: pointer;
+                    HorizontalLayout {
+                        alignment: start;
+                        MLinkButton {
+                            label: "下载源：GitHub · CnRuQi/Scrshot";
+                            accessible-name: "在浏览器打开 GitHub 发布页";
                             clicked => { root.open-github(); }
                         }
                     }
                 }
             }
 
-            Text {
-                text: "更新日志";
-                color: Theme.text;
-                font-size: 13px;
-                font-weight: 600;
-            }
-
-            MCard {
+            // Release notes body
+            VerticalLayout {
                 vertical-stretch: 1;
-                ScrollView {
-                    VerticalLayout {
-                        padding: 14px;
-                        padding-right: 18px;
-                        Text {
-                            text: root.release-notes != "" ? root.release-notes : "暂无更新说明。";
-                            color: root.release-notes != "" ? Theme.text : Theme.text-meta;
-                            font-size: 12.5px;
-                            wrap: word-wrap;
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-bottom: 14px;
+                spacing: 8px;
+
+                MSectionHeader { label: "更新日志"; }
+
+                MCard {
+                    vertical-stretch: 1;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 16px;
+                            padding-right: 18px;
+                            Text {
+                                text: root.release-notes != "" ? root.release-notes : "暂无更新说明。";
+                                color: root.release-notes != "" ? Theme.text : Theme.text-meta;
+                                font-size: 12.5px;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
-            }
 
-            if root.is-downloading || root.is-downloaded || root.error-text != "": VerticalLayout {
-                spacing: 6px;
-                Rectangle {
-                    height: 8px;
-                    border-radius: 4px;
-                    background: Theme.surface-track;
+                if root.is-downloading || root.is-downloaded || root.error-text != "": VerticalLayout {
+                    spacing: 6px;
                     Rectangle {
-                        x: 0;
-                        y: 0;
-                        height: 8px;
-                        border-radius: 4px;
-                        width: parent.width * Math.clamp(root.progress, 0.0, 1.0);
-                        background: root.error-text != "" ? Theme.danger : (root.is-downloaded ? Theme.success : Theme.primary);
-                        animate width { duration: 150ms; easing: ease-out; }
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface-track;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            height: 6px;
+                            border-radius: 3px;
+                            width: parent.width * Math.clamp(root.progress, 0.0, 1.0);
+                            background: root.error-text != "" ? Theme.danger : (root.is-downloaded ? Theme.success : Theme.primary);
+                            animate width { duration: Theme.anim-fast; easing: ease-out; }
+                        }
+                    }
+                    Text {
+                        text: root.error-text != "" ? root.error-text : root.progress-status;
+                        color: root.error-text != "" ? Theme.danger-text : (root.is-downloaded ? Theme.success-text : Theme.text-sub);
+                        font-size: 12px;
+                        font-weight: root.error-text != "" || root.is-downloaded ? 600 : 400;
+                        wrap: word-wrap;
                     }
                 }
-                Text {
-                    text: root.error-text != "" ? root.error-text : root.progress-status;
-                    color: root.error-text != "" ? Theme.danger-text : (root.is-downloaded ? Theme.success-text : Theme.text-sub);
-                    font-size: 12px;
-                    font-weight: root.error-text != "" || root.is-downloaded ? 600 : 400;
-                    wrap: word-wrap;
-                }
             }
 
-            HorizontalLayout {
-                spacing: 10px;
-                MButton {
-                    label: "打开 GitHub 发布页";
-                    width: 148px;
-                    height: 36px;
-                    clicked => { root.open-github(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                MButton {
-                    label: root.is-downloading ? "取消下载" : "稍后提醒";
-                    width: 92px;
-                    height: 36px;
-                    clicked => { root.cancel-clicked(); }
-                }
-                MButton {
-                    label: root.is-downloaded ? "重启并更新" : (root.is-downloading ? "下载中…" : "立即更新");
-                    primary: true;
-                    enabled: root.is-downloaded || (!root.is-downloading && root.remote-version != "" && root.can-update);
-                    width: 112px;
-                    height: 36px;
-                    clicked => {
-                        if root.is-downloaded {
-                            root.restart-and-update();
-                        } else {
-                            root.start-update();
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            // Footer bar (single trailing primary button)
+            Rectangle {
+                height: 56px;
+                background: Theme.toolbar;
+
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        MButton {
+                            label: "打开发布页";
+                            width: 96px;
+                            height: 32px;
+                            clicked => { root.open-github(); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        MButton {
+                            label: root.is-downloading ? "取消下载" : "稍后提醒";
+                            width: 88px;
+                            height: 32px;
+                            clicked => { root.cancel-clicked(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        MButton {
+                            label: root.is-downloaded ? "重启并更新" : (root.is-downloading ? "下载中…" : "立即更新");
+                            primary: true;
+                            enabled: root.is-downloaded || (!root.is-downloading && root.remote-version != "" && root.can-update);
+                            width: 104px;
+                            height: 32px;
+                            clicked => {
+                                if root.is-downloaded {
+                                    root.restart-and-update();
+                                } else {
+                                    root.start-update();
+                                }
+                            }
                         }
                     }
                 }
@@ -192,17 +224,20 @@ export component UpdateWindow inherits Window {
         }
 
         if root.show-confirm: Rectangle {
-            background: #00000080;
-            TouchArea {}
+            background: Theme.scrim;
+            TouchArea {
+                clicked => { root.show-confirm = false; }
+            }
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
                     alignment: center;
                     MCard {
                         width: 400px;
-                        border-radius: 20px;
+                        border-radius: 16px;
+                        TouchArea {}
                         VerticalLayout {
-                            padding: 24px;
+                            padding: 22px;
                             spacing: 12px;
                             Text {
                                 text: "确认下载更新";
@@ -222,14 +257,14 @@ export component UpdateWindow inherits Window {
                                 MButton {
                                     label: "取消";
                                     width: 76px;
-                                    height: 34px;
+                                    height: 32px;
                                     clicked => { root.show-confirm = false; }
                                 }
                                 MButton {
                                     label: "开始下载";
                                     primary: true;
                                     width: 92px;
-                                    height: 34px;
+                                    height: 32px;
                                     clicked => {
                                         root.show-confirm = false;
                                         root.confirm-download();

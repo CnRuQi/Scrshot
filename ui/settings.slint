@@ -1,6 +1,6 @@
 import { ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
 import {
-    Theme, MCard, MIconBadge, MButton, MSegmentedTabs,
+    Theme, MCard, MButton, MSegmentedTabs, MSidebarItem, MHotkeyRow,
     MSwitchRow, MSectionHeader, MInsetDivider, MStatusPill
 } from "theme.slint";
 import { PluginRow, PluginsPanel } from "plugins.slint";
@@ -15,15 +15,15 @@ export struct HotkeyRow {
 export component SettingsWindow inherits Window {
     title: "设置 - Scrshot";
     icon: @image-url("../resources/app_icon_256.png");
-    preferred-width: 760px;
-    preferred-height: 720px;
-    min-width: 680px;
+    preferred-width: 860px;
+    preferred-height: 760px;
+    min-width: 720px;
     min-height: 560px;
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
     in-out property <int> active-tab: 0;
-    in property <string> app-version: "2.1.4";
+    in property <string> app-version: "2.1.5";
 
     // General tab bindings
     in-out property <bool> auto-start: false;
@@ -105,421 +105,446 @@ export component SettingsWindow inherits Window {
             return reject;
         }
 
-        VerticalLayout {
-            padding: 18px;
-            spacing: 12px;
+        HorizontalLayout {
+            padding: 0px;
+            spacing: 0px;
 
-            // Header
-            HorizontalLayout {
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    MIconBadge {
-                        icon: @image-url("../resources/icons/ui/ui_settings.svg");
-                        accent: true;
-                        size: 38px;
-                        icon-size: 20px;
-                    }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: "系统与偏好设置";
-                        color: Theme.text;
-                        font-size: 18px;
-                        font-weight: 700;
-                    }
-                    Text {
-                        text: "配置系统启动、标注习惯、网络代理、版本更新与离线扩展插件";
-                        color: Theme.text-meta;
-                        font-size: 12px;
-                        wrap: word-wrap;
-                    }
-                }
-            }
+            // Left macOS System Settings Sidebar
+            Rectangle {
+                width: 204px;
+                background: Theme.sidebar;
 
-            // Segmented capsule tabs
-            HorizontalLayout {
-                alignment: start;
-                MSegmentedTabs {
-                    width: 344px;
-                    item-min-width: 108px;
-                    labels: ["常规设置", "快捷键设置", "插件中心"];
-                    current-index <=> root.active-tab;
-                    selected(idx) => {
-                        if idx != 1 {
-                            root.recording-id = "";
+                VerticalLayout {
+                    padding: 0px;
+                    spacing: 0px;
+
+                    // App identity header
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 18px;
+                        padding-bottom: 14px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                width: 28px;
+                                height: 28px;
+                                source: @image-url("../resources/app_icon_256.png");
+                                image-fit: contain;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: "Scrshot";
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "v" + root.app-version;
+                                color: Theme.text-meta;
+                                font-size: 11px;
+                            }
                         }
                     }
-                }
-            }
 
-            if root.error-banner != "": Rectangle {
-                background: Theme.danger-soft;
-                border-width: 1px;
-                border-color: Theme.danger;
-                border-radius: 10px;
-                min-height: 34px;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    spacing: 8px;
+                    // Navigation items
                     VerticalLayout {
-                        alignment: center;
-                        Image {
-                            width: 14px;
-                            height: 14px;
-                            source: @image-url("../resources/icons/ui/ui_info.svg");
-                            colorize: Theme.danger-text;
-                            image-fit: contain;
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 4px;
+                        spacing: 4px;
+
+                        MSidebarItem {
+                            label: "通用";
+                            icon: @image-url("../resources/icons/ui/ui_settings.svg");
+                            selected: root.active-tab == 0;
+                            badge-dot: root.update-check-state == 3 && root.pending-remote-version != "";
+                            clicked => {
+                                root.recording-id = "";
+                                root.active-tab = 0;
+                            }
+                        }
+                        MSidebarItem {
+                            label: "快捷键";
+                            icon: @image-url("../resources/icons/ui/ui_keyboard.svg");
+                            selected: root.active-tab == 1;
+                            clicked => {
+                                root.active-tab = 1;
+                            }
+                        }
+                        MSidebarItem {
+                            label: "插件中心";
+                            icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                            selected: root.active-tab == 2;
+                            clicked => {
+                                root.recording-id = "";
+                                root.active-tab = 2;
+                            }
                         }
                     }
-                    Text {
+
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+
+            // Sidebar separator
+            Rectangle {
+                width: 1px;
+                background: Theme.divider;
+            }
+
+            // Right detail pane
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 0px;
+                spacing: 0px;
+
+                // Top pane header bar
+                Rectangle {
+                    height: 54px;
+                    background: Theme.toolbar;
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: root.active-tab == 0 ? "通用" : root.active-tab == 1 ? "快捷键" : "插件中心";
+                                color: Theme.text;
+                                font-size: 16px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.active-tab == 0 ? "启动、外观、保存目录、网络代理与更新"
+                                    : root.active-tab == 1 ? "点击键帽录制新按键，Esc 取消录制"
+                                    : "管理本地离线 OCR、翻译与公式识别插件";
+                                color: Theme.text-sub;
+                                font-size: 11.5px;
+                            }
+                        }
+
+                        if root.active-tab == 0 && root.update-check-state == 3 && root.pending-remote-version != "": VerticalLayout {
+                            alignment: center;
+                            MStatusPill {
+                                label: "新版本 v" + root.pending-remote-version;
+                                tone: 1;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.divider; }
+
+                // Inline banners
+                if root.error-banner != "": HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    Rectangle {
                         horizontal-stretch: 1;
-                        text: root.error-banner;
-                        color: Theme.danger-text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            if root.info-banner != "": Rectangle {
-                background: Theme.primary-soft;
-                border-radius: 10px;
-                min-height: 34px;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    spacing: 8px;
-                    VerticalLayout {
-                        alignment: center;
-                        Image {
-                            width: 14px;
-                            height: 14px;
-                            source: @image-url("../resources/icons/ui/ui_info.svg");
-                            colorize: Theme.primary-soft-text;
-                            image-fit: contain;
-                        }
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.info-banner;
-                        color: Theme.primary-soft-text;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            Rectangle { height: 1px; background: Theme.divider; }
-
-            // Tab 0: General — 3 clean Miuix grouped cards
-            if root.active-tab == 0: ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    spacing: 14px;
-                    padding-top: 4px;
-                    padding-bottom: 10px;
-                    padding-right: 16px;
-
-                    // Group 1: 常规与外观
-                    VerticalLayout {
-                        spacing: 6px;
-                        MSectionHeader {
-                            label: "常规与外观";
-                            icon: @image-url("../resources/icons/ui/ui_theme.svg");
-                            has-icon: true;
-                        }
-                        MCard {
+                        background: Theme.danger-soft;
+                        border-width: 1px;
+                        border-color: Theme.danger;
+                        border-radius: 10px;
+                        min-height: 34px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
                             VerticalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                spacing: 0px;
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../resources/icons/ui/ui_info.svg");
+                                    colorize: Theme.danger-text;
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.error-banner;
+                                color: Theme.danger-text;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
 
-                                // 1. 系统启动偏好 + 2 MSwitchRows
+                if root.info-banner != "": HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: Theme.primary-soft;
+                        border-radius: 10px;
+                        min-height: 34px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../resources/icons/ui/ui_info.svg");
+                                    colorize: Theme.primary-soft-text;
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.info-banner;
+                                color: Theme.primary-soft-text;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                // Tab 0: General — clean macOS inset grouped cards (no redundant row icon boxes)
+                if root.active-tab == 0: ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+
+                        // Group 1: 启动与外观
+                        VerticalLayout {
+                            spacing: 6px;
+                            MSectionHeader { label: "启动与外观"; }
+                            MCard {
                                 VerticalLayout {
-                                    padding-top: 10px;
-                                    padding-bottom: 8px;
-                                    spacing: 4px;
-                                    HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MIconBadge {
-                                                icon: @image-url("../resources/icons/ui/ui_startup.svg");
-                                                accent: true;
-                                            }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            alignment: center;
-                                            spacing: 2px;
-                                            Text { text: "系统启动偏好"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "配置随 Windows 自动运行及启动时静默驻留系统托盘"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                        }
-                                    }
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    spacing: 0px;
+
                                     MSwitchRow {
                                         title: "开机自动启动";
                                         desc: "随 Windows 登录后台启动 Scrshot";
-                                        indent-without-icon: true;
-                                        compact: true;
                                         checked <=> root.auto-start;
                                     }
+
+                                    MInsetDivider { inset-left: 0px; }
+
                                     MSwitchRow {
                                         title: "静默启动";
                                         desc: "启动后静默驻留托盘，不弹出启动气泡提示";
-                                        indent-without-icon: true;
-                                        compact: true;
                                         checked <=> root.silent-start;
                                     }
-                                }
 
-                                MInsetDivider { inset-left: 50px; }
+                                    MInsetDivider { inset-left: 0px; }
 
-                                // 2. 主题外观风格
-                                HorizontalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 12px;
-                                    spacing: 14px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        MIconBadge {
-                                            icon: @image-url("../resources/icons/ui/ui_theme.svg");
-                                            accent: true;
+                                    HorizontalLayout {
+                                        padding-top: 9px;
+                                        padding-bottom: 9px;
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text { text: "外观"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "自动感知 Windows 浅色与深色外观，也可手动指定"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                         }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 2px;
-                                        Text { text: "主题外观风格"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                        Text { text: "自适应感知 Windows 深色/浅色配色方案，统一 Miuix 风格"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        ComboBox {
-                                            width: 196px;
-                                            height: 34px;
-                                            model: ["跟随 Windows 系统设置", "明亮浅色模式 (Light)", "沉浸深色模式 (Dark)"];
-                                            current-index <=> root.theme-index;
-                                            selected => { root.theme-preview(self.current-index); }
-                                        }
-                                    }
-                                }
-
-                                MInsetDivider { inset-left: 50px; }
-
-                                // 3. 窗口与元素智能吸附
-                                MSwitchRow {
-                                    title: "窗口与元素智能吸附";
-                                    desc: "鼠标移动时自动吸附窗口与控件轮廓，按 Tab 循环切换候选选区";
-                                    icon: @image-url("../resources/icons/ui/ui_snap.svg");
-                                    has-icon: true;
-                                    icon-accent: false;
-                                    checked <=> root.smart-snapping;
-                                }
-
-                                MInsetDivider { inset-left: 50px; }
-
-                                // 4. 文字标注换行提交方式
-                                HorizontalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 12px;
-                                    spacing: 14px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        MIconBadge {
-                                            icon: @image-url("../resources/icons/ui/ui_keyboard.svg");
-                                            accent: false;
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 2px;
-                                        Text { text: "文字标注换行提交方式"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                        Text { text: "就地输入支持多行排版，可自选换行与提交规则"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        ComboBox {
-                                            width: 228px;
-                                            height: 34px;
-                                            model: ["Enter 提交 / Shift+Enter 换行", "Ctrl+Enter 提交 / Enter 换行"];
-                                            current-index <=> root.text-commit-index;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            MSegmentedTabs {
+                                                compact: true;
+                                                width: 210px;
+                                                item-min-width: 64px;
+                                                labels: ["跟随系统", "浅色", "深色"];
+                                                current-index <=> root.theme-index;
+                                                selected(idx) => { root.theme-preview(idx); }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Group 2: 识别与保存
-                    VerticalLayout {
-                        spacing: 6px;
-                        MSectionHeader {
-                            label: "识别与保存";
-                            icon: @image-url("../resources/icons/ui/ui_folder.svg");
-                            has-icon: true;
-                        }
-                        MCard {
-                            VerticalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                spacing: 0px;
-
-                                // 5. SimpleTeX 云端公式授权
-                                HorizontalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 12px;
-                                    spacing: 14px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        MIconBadge {
-                                            icon: @image-url("../resources/icons/toolbar/tool_formula.svg");
-                                            accent: true;
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 2px;
-                                        Text { text: "SimpleTeX 云端公式授权"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                        Text { text: "未填时自动无缝降级使用本地离线公式识别插件"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        LineEdit {
-                                            width: 205px;
-                                            height: 34px;
-                                            text <=> root.simple-tex-token;
-                                            placeholder-text: "填入 Token（可选）…";
-                                            input-type: password;
-                                        }
-                                    }
-                                }
-
-                                MInsetDivider { inset-left: 50px; }
-
-                                // 6. 自定义保存文件路径
+                        // Group 2: 截屏与标注
+                        VerticalLayout {
+                            spacing: 6px;
+                            MSectionHeader { label: "截屏与标注"; }
+                            MCard {
                                 VerticalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 8px;
-                                    spacing: 8px;
-                                    HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MIconBadge {
-                                                icon: @image-url("../resources/icons/ui/ui_folder.svg");
-                                                accent: false;
-                                            }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            alignment: center;
-                                            spacing: 2px;
-                                            Text { text: "自定义保存文件路径"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "设置后截图 / 长截图 / GIF / 贴图直接落盘；留空则按需询问"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                        }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        padding-left: 50px;
-                                        LineEdit {
-                                            horizontal-stretch: 1;
-                                            height: 34px;
-                                            text <=> root.custom-save-dir;
-                                            read-only: true;
-                                            placeholder-text: "默认：系统图片目录（保存时询问）…";
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MButton { label: "浏览…"; primary: true; width: 74px; height: 34px; clicked => { root.browse-save-dir(); } }
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MButton { label: "清除"; width: 62px; height: 34px; clicked => { root.clear-save-dir(); } }
-                                        }
-                                    }
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    spacing: 0px;
+
                                     MSwitchRow {
-                                        title: "自动记忆上次保存位置";
-                                        indent-without-icon: true;
-                                        compact: true;
-                                        checked <=> root.remember-last-dir;
-                                        enabled: root.custom-save-dir == "";
+                                        title: "窗口与元素智能吸附";
+                                        desc: "鼠标移动时自动吸附窗口与控件轮廓，按 Tab 循环切换候选选区";
+                                        checked <=> root.smart-snapping;
                                     }
-                                }
-                            }
-                        }
-                    }
 
-                    // Group 3: 网络与更新
-                    VerticalLayout {
-                        spacing: 6px;
-                        MSectionHeader {
-                            label: "网络与更新";
-                            icon: @image-url("../resources/icons/ui/ui_globe.svg");
-                            has-icon: true;
-                        }
-                        MCard {
-                            VerticalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                spacing: 0px;
+                                    MInsetDivider { inset-left: 0px; }
 
-                                // 7. 全局网络代理设置
-                                VerticalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 12px;
-                                    spacing: 10px;
                                     HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MIconBadge {
-                                                icon: @image-url("../resources/icons/ui/ui_globe.svg");
-                                                accent: true;
-                                            }
-                                        }
+                                        padding-top: 9px;
+                                        padding-bottom: 9px;
+                                        spacing: 12px;
                                         VerticalLayout {
                                             horizontal-stretch: 1;
                                             alignment: center;
                                             spacing: 2px;
-                                            Text { text: "全局网络代理设置"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "统一覆盖插件中心扩展安装、更新与公式云端识别通道"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
+                                            Text { text: "文字标注提交方式"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "就地输入支持多行排版，可自选换行与提交规则"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                         }
                                         VerticalLayout {
                                             alignment: center;
                                             ComboBox {
-                                                width: 196px;
-                                                height: 34px;
-                                                model: ["跟随系统代理 (默认)", "自定义代理服务器", "直连 (不使用代理)"];
-                                                current-index <=> root.proxy-type-index;
+                                                width: 216px;
+                                                height: 32px;
+                                                model: ["Enter 提交 / Shift+Enter 换行", "Ctrl+Enter 提交 / Enter 换行"];
+                                                current-index <=> root.text-commit-index;
                                             }
                                         }
                                     }
-                                    if root.proxy-type-index == 1: HorizontalLayout {
-                                        padding-left: 50px;
-                                        Rectangle {
+
+                                    MInsetDivider { inset-left: 0px; }
+
+                                    HorizontalLayout {
+                                        padding-top: 9px;
+                                        padding-bottom: 9px;
+                                        spacing: 12px;
+                                        VerticalLayout {
                                             horizontal-stretch: 1;
-                                            border-radius: 12px;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text { text: "SimpleTeX 云端公式授权"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "未填时自动降级使用本地离线公式识别插件"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            LineEdit {
+                                                width: 204px;
+                                                height: 32px;
+                                                text <=> root.simple-tex-token;
+                                                placeholder-text: "填入 Token（可选）…";
+                                                input-type: password;
+                                            }
+                                        }
+                                    }
+
+                                    MInsetDivider { inset-left: 0px; }
+
+                                    VerticalLayout {
+                                        padding-top: 9px;
+                                        padding-bottom: 4px;
+                                        spacing: 7px;
+                                        VerticalLayout {
+                                            spacing: 2px;
+                                            Text { text: "自动保存目录"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "设置后截图 / 长截图 / GIF / 贴图直接落盘；留空则按需询问"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            LineEdit {
+                                                horizontal-stretch: 1;
+                                                height: 32px;
+                                                text <=> root.custom-save-dir;
+                                                read-only: true;
+                                                placeholder-text: "默认：系统图片目录（保存时询问）…";
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                MButton {
+                                                    label: "浏览…";
+                                                    width: 72px;
+                                                    height: 32px;
+                                                    clicked => { root.browse-save-dir(); }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                MButton {
+                                                    label: "清除";
+                                                    width: 60px;
+                                                    height: 32px;
+                                                    enabled: root.custom-save-dir != "";
+                                                    clicked => { root.clear-save-dir(); }
+                                                }
+                                            }
+                                        }
+                                        MSwitchRow {
+                                            title: "自动记忆上次保存位置";
+                                            compact: true;
+                                            checked <=> root.remember-last-dir;
+                                            enabled: root.custom-save-dir == "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 3: 网络与更新
+                        VerticalLayout {
+                            spacing: 6px;
+                            MSectionHeader { label: "网络与更新"; }
+                            MCard {
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    spacing: 0px;
+
+                                    // Proxy
+                                    VerticalLayout {
+                                        padding-top: 11px;
+                                        padding-bottom: 11px;
+                                        spacing: 10px;
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text { text: "网络代理"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                                Text { text: "覆盖插件安装、版本更新与公式云端识别通道"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                ComboBox {
+                                                    width: 176px;
+                                                    height: 32px;
+                                                    model: ["跟随系统代理", "自定义代理", "直连"];
+                                                    current-index <=> root.proxy-type-index;
+                                                }
+                                            }
+                                        }
+                                        if root.proxy-type-index == 1: Rectangle {
+                                            border-radius: 10px;
                                             background: Theme.surface-track;
                                             border-width: 1px;
                                             border-color: Theme.card-border;
@@ -530,24 +555,25 @@ export component SettingsWindow inherits Window {
                                                     spacing: 8px;
                                                     VerticalLayout {
                                                         alignment: center;
-                                                        ComboBox {
-                                                            width: 104px;
-                                                            height: 34px;
-                                                            model: ["HTTP", "SOCKS5"];
+                                                        MSegmentedTabs {
+                                                            compact: true;
+                                                            width: 124px;
+                                                            item-min-width: 58px;
+                                                            labels: ["HTTP", "SOCKS5"];
                                                             current-index <=> root.proxy-proto-index;
                                                         }
                                                     }
                                                     LineEdit {
                                                         horizontal-stretch: 1;
-                                                        height: 34px;
+                                                        height: 30px;
                                                         text <=> root.proxy-host;
                                                         placeholder-text: "主机或 IP (如 127.0.0.1)…";
                                                         edited(t) => { root.proxy-host-edited(t); }
                                                     }
                                                     Text { text: ":"; color: Theme.text; font-weight: 600; vertical-alignment: center; }
                                                     LineEdit {
-                                                        width: 88px;
-                                                        height: 34px;
+                                                        width: 82px;
+                                                        height: 30px;
                                                         text <=> root.proxy-port;
                                                         placeholder-text: "7890";
                                                     }
@@ -556,9 +582,9 @@ export component SettingsWindow inherits Window {
                                                     spacing: 10px;
                                                     MButton {
                                                         label: root.proxy-test-state == 1 ? "测试中…" : "测试连接";
-                                                        primary: true;
-                                                        width: 92px;
-                                                        height: 32px;
+                                                        tinted: true;
+                                                        width: 88px;
+                                                        height: 28px;
                                                         enabled: root.proxy-test-state != 1;
                                                         clicked => { root.test-proxy(); }
                                                     }
@@ -590,123 +616,104 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
-                                }
 
-                                MInsetDivider { inset-left: 50px; }
+                                    MInsetDivider { inset-left: 0px; }
 
-                                // 8. 多线程下载与断线重连
-                                VerticalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 8px;
-                                    spacing: 4px;
-                                    HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MIconBadge {
-                                                icon: @image-url("../resources/icons/ui/ui_download.svg");
-                                                accent: true;
+                                    // Multi-threaded download
+                                    VerticalLayout {
+                                        padding-top: 11px;
+                                        padding-bottom: 6px;
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text { text: "下载并发线程"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                                Text { text: "分片并发加速插件与更新包下载，支持断点续传"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                ComboBox {
+                                                    width: 176px;
+                                                    height: 32px;
+                                                    model: ["单线程 (1 路)", "2 线程并发", "4 线程并发 (推荐)", "8 线程并发", "16 线程并发"];
+                                                    current-index <=> root.download-threads-index;
+                                                }
                                             }
                                         }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            alignment: center;
-                                            spacing: 2px;
-                                            Text { text: "多线程下载与断线重连"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "分片并发加速插件与更新包下载，支持断点续传"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            ComboBox {
-                                                width: 196px;
-                                                height: 34px;
-                                                model: ["单线程 (1 路)", "2 线程并发", "4 线程并发 (推荐)", "8 线程并发", "16 线程并发"];
-                                                current-index <=> root.download-threads-index;
-                                            }
+                                        MSwitchRow {
+                                            title: "网络变化自动重连";
+                                            desc: "检测网络切换、代理变更或连接中断时自动断点续传";
+                                            compact: true;
+                                            checked <=> root.download-auto-reconnect;
                                         }
                                     }
-                                    MSwitchRow {
-                                        title: "网络变化自动重连";
-                                        desc: "检测网络切换、代理变更或连接中断时自动重建连接并断点续传";
-                                        indent-without-icon: true;
-                                        compact: true;
-                                        checked <=> root.download-auto-reconnect;
-                                    }
-                                }
 
-                                MInsetDivider { inset-left: 50px; }
+                                    MInsetDivider { inset-left: 0px; }
 
-                                // 9. 软件版本与更新
-                                VerticalLayout {
-                                    padding-top: 12px;
-                                    padding-bottom: 8px;
-                                    spacing: 6px;
-                                    HorizontalLayout {
-                                        spacing: 14px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MIconBadge {
-                                                icon: @image-url("../resources/icons/ui/ui_update.svg");
-                                                accent: true;
+                                    // Software update
+                                    VerticalLayout {
+                                        padding-top: 11px;
+                                        padding-bottom: 6px;
+                                        spacing: 6px;
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    alignment: start;
+                                                    Text {
+                                                        text: "软件版本与更新";
+                                                        color: Theme.text;
+                                                        font-size: 13px;
+                                                        font-weight: 600;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    MStatusPill {
+                                                        label: "v" + root.app-version;
+                                                        tone: 0;
+                                                    }
+                                                    if root.update-check-state == 3 && root.pending-remote-version != "": MStatusPill {
+                                                        label: "发现 v" + root.pending-remote-version;
+                                                        tone: 1;
+                                                    }
+                                                    if root.update-check-state == 2: MStatusPill {
+                                                        label: "已是最新";
+                                                        tone: 2;
+                                                    }
+                                                }
+                                                Text { text: "检查 GitHub 最新版本；下载完成后重启即可升级"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                             }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            alignment: center;
-                                            spacing: 2px;
-                                            HorizontalLayout {
-                                                spacing: 8px;
-                                                alignment: start;
-                                                Text {
-                                                    text: "软件版本与更新";
-                                                    color: Theme.text;
-                                                    font-size: 13px;
-                                                    font-weight: 600;
-                                                    vertical-alignment: center;
-                                                }
-                                                MStatusPill {
-                                                    label: "v" + root.app-version;
-                                                    tone: 1;
-                                                }
-                                                if root.update-check-state == 3 && root.pending-remote-version != "": MStatusPill {
-                                                    label: "有新版本 v" + root.pending-remote-version;
-                                                    tone: 1;
-                                                }
-                                                if root.update-check-state == 2: MStatusPill {
-                                                    label: "已是最新";
-                                                    tone: 2;
-                                                }
-                                            }
-                                            Text { text: "检查 GitHub 上的最新版本；下载完成后点击「重启并更新」自动升级"; color: Theme.text-sub; font-size: 12px; wrap: word-wrap; }
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            HorizontalLayout {
-                                                spacing: 6px;
-                                                alignment: end;
-                                                if root.update-check-state == 3: MButton {
-                                                    label: "重新检查";
-                                                    width: 76px;
-                                                    height: 34px;
-                                                    clicked => { root.recheck-update-clicked(); }
-                                                }
-                                                MButton {
-                                                    label: root.update-check-state == 1 ? "检查中…"
-                                                        : root.update-check-state == 3 ? "立即更新"
-                                                        : "检查更新";
-                                                    primary: true;
-                                                    width: 92px;
-                                                    height: 34px;
-                                                    enabled: root.update-check-state != 1;
-                                                    clicked => { root.check-update-clicked(); }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    alignment: end;
+                                                    if root.update-check-state == 3: MButton {
+                                                        label: "重新检查";
+                                                        width: 76px;
+                                                        height: 30px;
+                                                        clicked => { root.recheck-update-clicked(); }
+                                                    }
+                                                    MButton {
+                                                        label: root.update-check-state == 1 ? "检查中…"
+                                                            : root.update-check-state == 3 ? "立即更新"
+                                                            : "检查更新";
+                                                        tinted: true;
+                                                        width: 88px;
+                                                        height: 30px;
+                                                        enabled: root.update-check-state != 1;
+                                                        clicked => { root.check-update-clicked(); }
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    if root.update-check-msg != "": HorizontalLayout {
-                                        padding-left: 50px;
-                                        Text {
-                                            horizontal-stretch: 1;
+                                        if root.update-check-msg != "": Text {
                                             text: root.update-check-msg;
                                             font-size: 11.5px;
                                             wrap: word-wrap;
@@ -715,349 +722,271 @@ export component SettingsWindow inherits Window {
                                                 : (root.update-check-state == 1 || root.update-check-state == 3) ? Theme.primary-soft-text
                                                 : Theme.text-meta;
                                         }
-                                    }
-                                    MSwitchRow {
-                                        title: "启动软件时自动静默检查新版本（推荐）";
-                                        indent-without-icon: true;
-                                        compact: true;
-                                        checked <=> root.auto-check-update;
+                                        MSwitchRow {
+                                            title: "启动时自动静默检查新版本";
+                                            compact: true;
+                                            checked <=> root.auto-check-update;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Tab 1: Hotkeys
-            if root.active-tab == 1: VerticalLayout {
-                vertical-stretch: 1;
-                spacing: 8px;
+                // Tab 1: Hotkeys
+                if root.active-tab == 1: VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 0px;
 
-                if root.recording-id != "": Rectangle {
-                    background: Theme.primary-soft;
-                    border-width: 1px;
-                    border-color: Theme.primary;
-                    border-radius: 10px;
-                    min-height: 32px;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-                        VerticalLayout {
-                            alignment: center;
-                            Image {
-                                width: 14px;
-                                height: 14px;
-                                source: @image-url("../resources/icons/ui/ui_keyboard.svg");
-                                colorize: Theme.primary-soft-text;
-                                image-fit: contain;
+                    if root.recording-id != "": HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 12px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Theme.primary-soft;
+                            border-width: 1px;
+                            border-color: Theme.primary;
+                            border-radius: 10px;
+                            min-height: 36px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 14px;
+                                        height: 14px;
+                                        source: @image-url("../resources/icons/ui/ui_keyboard.svg");
+                                        colorize: Theme.primary-soft-text;
+                                        image-fit: contain;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "正在录制快捷键：按下新按键组合，Esc 取消";
+                                    color: Theme.primary-soft-text;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    MButton {
+                                        label: "取消录制";
+                                        width: 78px;
+                                        height: 28px;
+                                        clicked => { root.recording-id = ""; }
+                                    }
+                                }
                             }
                         }
-                        Text {
-                            text: "正在录制快捷键：按下新快捷键，Esc 取消";
-                            color: Theme.primary-soft-text;
+                    }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        VerticalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 12px;
+                            padding-bottom: 14px;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                MSectionHeader {
+                                    label: "全局热键（后台随时响应）";
+                                    icon: @image-url("../resources/icons/ui/ui_globe.svg");
+                                    has-icon: true;
+                                }
+                                MCard {
+                                    VerticalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+                                        spacing: 0px;
+                                        for hk[i] in root.global-hotkeys: VerticalLayout {
+                                            if i > 0: MInsetDivider { inset-left: 0px; }
+                                            MHotkeyRow {
+                                                title: hk.title;
+                                                desc: hk.desc;
+                                                value: hk.value;
+                                                is-recording: root.recording-id == hk.id;
+                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
+                                                clear-clicked => { root.hotkey-clear(hk.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                MSectionHeader {
+                                    label: "截图操作（选区建立时生效）";
+                                    icon: @image-url("../resources/icons/ui/ui_snip.svg");
+                                    has-icon: true;
+                                }
+                                MCard {
+                                    VerticalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+                                        spacing: 0px;
+                                        for hk[i] in root.snip-hotkeys: VerticalLayout {
+                                            if i > 0: MInsetDivider { inset-left: 0px; }
+                                            MHotkeyRow {
+                                                title: hk.title;
+                                                desc: hk.desc;
+                                                value: hk.value;
+                                                is-recording: root.recording-id == hk.id;
+                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
+                                                clear-clicked => { root.hotkey-clear(hk.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                MSectionHeader {
+                                    label: "标注工具（单键快速切换）";
+                                    icon: @image-url("../resources/icons/toolbar/tool_pencil.svg");
+                                    has-icon: true;
+                                }
+                                MCard {
+                                    VerticalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+                                        spacing: 0px;
+                                        for hk[i] in root.tool-hotkeys: VerticalLayout {
+                                            if i > 0: MInsetDivider { inset-left: 0px; }
+                                            MHotkeyRow {
+                                                title: hk.title;
+                                                desc: hk.desc;
+                                                value: hk.value;
+                                                is-recording: root.recording-id == hk.id;
+                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
+                                                clear-clicked => { root.hotkey-clear(hk.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                MSectionHeader {
+                                    label: "贴图窗口（窗口聚焦时响应）";
+                                    icon: @image-url("../resources/icons/toolbar/tool_pin.svg");
+                                    has-icon: true;
+                                }
+                                MCard {
+                                    VerticalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+                                        spacing: 0px;
+                                        for hk[i] in root.pin-hotkeys: VerticalLayout {
+                                            if i > 0: MInsetDivider { inset-left: 0px; }
+                                            MHotkeyRow {
+                                                title: hk.title;
+                                                desc: hk.desc;
+                                                value: hk.value;
+                                                is-recording: root.recording-id == hk.id;
+                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
+                                                clear-clicked => { root.hotkey-clear(hk.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Tab 2: Plugins
+                if root.active-tab == 2: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 14px;
+                    padding-bottom: 10px;
+                    PluginsPanel {
+                        vertical-stretch: 1;
+                        plugins: root.plugins;
+                        search-text <=> root.plugin-search-text;
+                        selected-category <=> root.plugin-selected-category;
+                        category-index <=> root.plugin-category-index;
+                        toast-msg <=> root.plugin-toast-msg;
+                        toast-is-error <=> root.plugin-toast-is-error;
+                        filter-changed(q, cat) => { root.plugin-filter-changed(q, cat); }
+                        install-clicked(id) => { root.plugin-install-clicked(id); }
+                        cancel-clicked(id) => { root.plugin-cancel-clicked(id); }
+                        uninstall-clicked(id) => { root.plugin-uninstall-clicked(id); }
+                        import-zip-clicked => { root.plugin-import-zip-clicked(); }
+                        open-dir-clicked => { root.plugin-open-dir-clicked(); }
+                        refresh-clicked => { root.plugin-refresh-clicked(); }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.divider; }
+
+                // Bottom footer bar (single primary action on trailing end)
+                Rectangle {
+                    height: 56px;
+                    background: Theme.toolbar;
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 10px;
+
+                        if root.active-tab != 2: VerticalLayout {
+                            alignment: center;
+                            MButton {
+                                label: "恢复默认设置";
+                                width: 108px;
+                                height: 32px;
+                                clicked => { root.reset-defaults(); }
+                            }
+                        }
+                        if root.active-tab == 2: Text {
+                            text: "插件变更即时生效；其他设置需点右侧保存";
+                            color: Theme.text-meta;
                             font-size: 12px;
-                            font-weight: 600;
                             vertical-alignment: center;
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        MButton {
-                            label: "取消录制";
-                            width: 78px;
-                            height: 24px;
-                            clicked => { root.recording-id = ""; }
-                        }
-                    }
-                }
-
-                ScrollView {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        spacing: 14px;
-                        padding-top: 4px;
-                        padding-bottom: 10px;
-                        padding-right: 16px;
-
                         VerticalLayout {
-                            spacing: 6px;
-                            MSectionHeader {
-                                label: "全局热键（后台随时响应）";
-                                icon: @image-url("../resources/icons/ui/ui_globe.svg");
-                                has-icon: true;
-                                accent: true;
-                            }
-                            MCard {
-                                VerticalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    padding-top: 4px;
-                                    padding-bottom: 4px;
-                                    spacing: 0px;
-                                    for hk[i] in root.global-hotkeys: VerticalLayout {
-                                        if i > 0: MInsetDivider { inset-left: 0px; }
-                                        HorizontalLayout {
-                                            padding-top: 10px;
-                                            padding-bottom: 10px;
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                spacing: 2px;
-                                                Text { text: hk.title; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: hk.desc; color: Theme.text-sub; font-size: 11.5px; }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    label: root.recording-id == hk.id ? "按下新快捷键，Esc 取消" : (hk.value == "" ? "未设置" : hk.value);
-                                                    checked: root.recording-id == hk.id;
-                                                    width: root.recording-id == hk.id ? 172px : 136px;
-                                                    height: 30px;
-                                                    clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-                                                    has-icon: true;
-                                                    label: "";
-                                                    width: 30px;
-                                                    height: 30px;
-                                                    enabled: hk.value != "";
-                                                    clicked => { root.hotkey-clear(hk.id); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                            alignment: center;
+                            MButton {
+                                label: root.active-tab == 2 ? "关闭" : "取消";
+                                width: 76px;
+                                height: 32px;
+                                clicked => { root.cancel-clicked(); }
                             }
                         }
-
                         VerticalLayout {
-                            spacing: 6px;
-                            MSectionHeader {
-                                label: "截图操作（选区建立时生效）";
-                                icon: @image-url("../resources/icons/ui/ui_snip.svg");
-                                has-icon: true;
-                                accent: true;
-                            }
-                            MCard {
-                                VerticalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    padding-top: 4px;
-                                    padding-bottom: 4px;
-                                    spacing: 0px;
-                                    for hk[i] in root.snip-hotkeys: VerticalLayout {
-                                        if i > 0: MInsetDivider { inset-left: 0px; }
-                                        HorizontalLayout {
-                                            padding-top: 10px;
-                                            padding-bottom: 10px;
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                spacing: 2px;
-                                                Text { text: hk.title; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: hk.desc; color: Theme.text-sub; font-size: 11.5px; }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    label: root.recording-id == hk.id ? "按下新快捷键，Esc 取消" : (hk.value == "" ? "未设置" : hk.value);
-                                                    checked: root.recording-id == hk.id;
-                                                    width: root.recording-id == hk.id ? 172px : 136px;
-                                                    height: 30px;
-                                                    clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-                                                    has-icon: true;
-                                                    label: "";
-                                                    width: 30px;
-                                                    height: 30px;
-                                                    enabled: hk.value != "";
-                                                    clicked => { root.hotkey-clear(hk.id); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        VerticalLayout {
-                            spacing: 6px;
-                            MSectionHeader {
-                                label: "标注工具（单键快速切换）";
-                                icon: @image-url("../resources/icons/toolbar/tool_pencil.svg");
-                                has-icon: true;
-                                accent: true;
-                            }
-                            MCard {
-                                VerticalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    padding-top: 4px;
-                                    padding-bottom: 4px;
-                                    spacing: 0px;
-                                    for hk[i] in root.tool-hotkeys: VerticalLayout {
-                                        if i > 0: MInsetDivider { inset-left: 0px; }
-                                        HorizontalLayout {
-                                            padding-top: 10px;
-                                            padding-bottom: 10px;
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                spacing: 2px;
-                                                Text { text: hk.title; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: hk.desc; color: Theme.text-sub; font-size: 11.5px; }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    label: root.recording-id == hk.id ? "按下新快捷键，Esc 取消" : (hk.value == "" ? "未设置" : hk.value);
-                                                    checked: root.recording-id == hk.id;
-                                                    width: root.recording-id == hk.id ? 172px : 136px;
-                                                    height: 30px;
-                                                    clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-                                                    has-icon: true;
-                                                    label: "";
-                                                    width: 30px;
-                                                    height: 30px;
-                                                    enabled: hk.value != "";
-                                                    clicked => { root.hotkey-clear(hk.id); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        VerticalLayout {
-                            spacing: 6px;
-                            MSectionHeader {
-                                label: "贴图窗口（窗口聚焦时响应）";
-                                icon: @image-url("../resources/icons/toolbar/tool_pin.svg");
-                                has-icon: true;
-                                accent: true;
-                            }
-                            MCard {
-                                VerticalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    padding-top: 4px;
-                                    padding-bottom: 4px;
-                                    spacing: 0px;
-                                    for hk[i] in root.pin-hotkeys: VerticalLayout {
-                                        if i > 0: MInsetDivider { inset-left: 0px; }
-                                        HorizontalLayout {
-                                            padding-top: 10px;
-                                            padding-bottom: 10px;
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                spacing: 2px;
-                                                Text { text: hk.title; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: hk.desc; color: Theme.text-sub; font-size: 11.5px; }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    label: root.recording-id == hk.id ? "按下新快捷键，Esc 取消" : (hk.value == "" ? "未设置" : hk.value);
-                                                    checked: root.recording-id == hk.id;
-                                                    width: root.recording-id == hk.id ? 172px : 136px;
-                                                    height: 30px;
-                                                    clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                MButton {
-                                                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-                                                    has-icon: true;
-                                                    label: "";
-                                                    width: 30px;
-                                                    height: 30px;
-                                                    enabled: hk.value != "";
-                                                    clicked => { root.hotkey-clear(hk.id); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                            alignment: center;
+                            MButton {
+                                label: "保存并应用";
+                                primary: true;
+                                width: 104px;
+                                height: 32px;
+                                clicked => { root.save-clicked(); }
                             }
                         }
                     }
-                }
-            }
-
-            // Tab 2: Plugins
-            if root.active-tab == 2: PluginsPanel {
-                vertical-stretch: 1;
-                plugins: root.plugins;
-                search-text <=> root.plugin-search-text;
-                selected-category <=> root.plugin-selected-category;
-                category-index <=> root.plugin-category-index;
-                toast-msg <=> root.plugin-toast-msg;
-                toast-is-error <=> root.plugin-toast-is-error;
-                filter-changed(q, cat) => { root.plugin-filter-changed(q, cat); }
-                install-clicked(id) => { root.plugin-install-clicked(id); }
-                cancel-clicked(id) => { root.plugin-cancel-clicked(id); }
-                uninstall-clicked(id) => { root.plugin-uninstall-clicked(id); }
-                import-zip-clicked => { root.plugin-import-zip-clicked(); }
-                open-dir-clicked => { root.plugin-open-dir-clicked(); }
-                refresh-clicked => { root.plugin-refresh-clicked(); }
-            }
-
-            Rectangle { height: 1px; background: Theme.divider; }
-
-            // Bottom buttons
-            HorizontalLayout {
-                spacing: 10px;
-                if root.active-tab != 2: MButton {
-                    label: "恢复默认设置";
-                    width: 112px;
-                    height: 36px;
-                    clicked => { root.reset-defaults(); }
-                }
-                if root.active-tab == 2: Text {
-                    text: "插件安装、导入与卸载即时热生效";
-                    color: Theme.text-meta;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                MButton {
-                    label: root.active-tab == 2 ? "关闭" : "取消";
-                    icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-                    has-icon: true;
-                    width: 86px;
-                    height: 36px;
-                    clicked => { root.cancel-clicked(); }
-                }
-                MButton {
-                    label: "保存并应用";
-                    icon: @image-url("../resources/icons/ui/ui_check.svg");
-                    has-icon: true;
-                    primary: true;
-                    width: 118px;
-                    height: 36px;
-                    clicked => { root.save-clicked(); }
                 }
             }
         }

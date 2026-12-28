@@ -382,9 +382,20 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
                                 }
                             }
-                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.9), None)) {
+                            if let (Ok(bg), Ok(bd), Ok(hl)) = (
+                                rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None),
+                                rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                                rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }), None),
+                            ) {
                                 let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
                                 rt.FillRoundedRectangle(&rr, &bg);
+                                rt.DrawLine(
+                                    windows_numerics::Vector2 { X: pr.left + rad, Y: pr.top + 1.0 },
+                                    windows_numerics::Vector2 { X: pr.right - rad, Y: pr.top + 1.0 },
+                                    &hl,
+                                    1.0,
+                                    None,
+                                );
                                 rt.DrawRoundedRectangle(&rr, &bd, 1.0, None);
                             }
                             let fam: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
@@ -418,7 +429,7 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             } else if hover == 2 {
                                 (pal.danger, 0xFFFFFF)
                             } else {
-                                (pal.danger_soft, pal.danger)
+                                (pal.danger_soft, pal.danger_text)
                             };
                             if let (Ok(cb), Ok(tb)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(cancel_bg, 1.0), None),

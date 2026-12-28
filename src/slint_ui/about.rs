@@ -11,6 +11,7 @@ pub fn run(smoke_test: bool) -> i32 {
         return 1;
     };
     win.global::<Theme>().invoke_sync_palette(dark);
+    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
     win.set_app_version(APP_VERSION.into());
     let icon_rgba = app_icon_rgba(96);
     win.set_app_icon(rgba_to_slint_image(&icon_rgba, 96, 96));

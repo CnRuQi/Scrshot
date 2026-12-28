@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.4-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.5-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.4 安装包 **8.96 MB**、便携包 **10.51 MB**，解压目录仅 **22.86 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.5 安装包 **8.96 MB**、便携包 **10.51 MB**，解压目录仅 **22.78 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -40,19 +40,19 @@
 - 🔍 **双引擎 OCR 与同图 0ms 秒切**：内置 Windows 原生 WinRT OCR 与可扩展 RapidOCR 深度离线引擎，同图结果缓存，切换引擎无需重复识别。
 - 🌐 **双轨神经机器翻译**：国内在线直连（免 Key、多通道容灾）+ 纯本地离线翻译（CTranslate2 int8 量化 + Argos 中英双向扩展包，或本地 Ollama 大模型 `Qwen` / `DeepSeek` 端点）。
 - ∑ **数学公式识别与转换**：专属 `∑` 按钮，支持导出 LaTeX 源码、块级 Markdown 与 **MathML（Microsoft Word 中 `Ctrl+V` 直粘原生可编辑公式）**，支持云端高速通道与本地 `RapidLaTeXOCR` 离线插件。
-- 🧩 **Miuix 风格设置与插件中心**：采用 Miuix / HyperOS 胶囊分段标签与分组卡片设计，在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 常规设置」内集成无阻塞自动更新与代理配置。
+- 🧩 **Apple HIG 风格设置与插件中心**：采用 macOS 系统设置式双栏侧边栏与内嵌分组卡片设计（WCAG AA 对比度校验、系统减弱动态/透明度自适应），在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 通用」内集成无阻塞自动更新与代理配置。
 - 🌗 **深浅色主题与绿色便携**：自动跟随 Windows 深浅色主题（含系统原生标题栏）；配置与日志内聚程序目录 `config/scrshot.ini`、`logs/scrshot.log`，支持自定义保存目录、自动保存与可点击定位提示条。
 
 ---
 
 ## 📥 下载与安装
 
-请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.4** 发行包：
+请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.5** 发行包：
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.4-windows-x64.exe`** | 8.96 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.4-windows-x64.zip`** | 10.51 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.5-windows-x64.exe`** | 8.96 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.5-windows-x64.zip`** | 10.51 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -60,7 +60,7 @@
 
 1. 下载并安装/解压后运行 `scrshot.exe`，程序会驻留系统托盘；
 2. 按下 `F1` 开始区域截图，按下 `F2` 一键全屏截图，按下 `F3` 将选区或剪贴板图像贴图到桌面；
-3. 右键系统托盘图标可打开「设置」，在 **常规设置 / 快捷键设置 / 插件中心** 三个标签页中完成全部配置。
+3. 右键系统托盘图标可打开「设置」，在 **通用 / 快捷键 / 插件中心** 三个标签页中完成全部配置。
 
 > 主程序开箱自带 Windows 原生 OCR、在线翻译与基础 GIF 录制能力；如需高精度离线 AI 模型，请参阅下方「离线插件模型库」。
 
@@ -100,7 +100,7 @@
 | 常驻工作集 (`WorkingSet64`) | 103.06 MB | **6.40 MiB** | **-93.8%** |
 | 进程句柄数 | 1,128 | **194** | **-82.8%** |
 
-> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.4 实测：安装包 **8.96 MB**、便携包 **10.51 MB**（单文件 `scrshot.exe` **22.86 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**（采样自 v2.1.0）。
+> 注：上表为 v2.0.0 迁移验收时的基准；v2.1.5 实测：安装包 **8.96 MB**、便携包 **10.51 MB**（单文件 `scrshot.exe` **22.78 MB**，0 外部 DLL）、常驻 `WorkingSetPrivate` **0.88 MiB** / `PrivateMemorySize64` **2.32 MiB** / 句柄数 **164**（采样自 v2.1.0）。
 
 ---
 
@@ -264,6 +264,13 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.5 (2026-12-28)
+- **Apple HIG 风格语义色板与 WCAG AA 对比度校验**（`src/core/theme.rs`、`ui/theme.slint`）：统一浅色/深色 3 层语义 Token（新增 `sidebar`、`toolbar`、`segment-selected`、`switch-off`、`button-border`、`scrim` 及语义文字与按压色），修复白字配红底及悬浮栏图标低对比度问题；新增 `test_palettes_meet_wcag_aa_contrast` 单测强制锁定正文 `>= 4.5:1`、交互描边 `>= 3.0:1`。
+- **系统无障碍偏好感知与语义角色**（`src/core/theme.rs`、`ui/theme.slint`、`src/slint_ui/*.rs`）：新增 `detect_reduce_motion()`（读取 `SPI_GETCLIENTAREAANIMATION`）与 `detect_reduce_transparency()`（读取 `EnableTransparency`）；补齐 `accessible-role`/`accessible-label`/`accessible-checked`/`accessible-item-selected`、`2px` 焦点环及最小 `28×28px` 点击热区。
+- **双栏设置页与统一顶栏重构**（`ui/settings.slint`、`ui/plugins.slint`、`ui/ocr.slint`、`ui/formula.slint`、`ui/update.slint`、`ui/about.slint`、`src/core/plugin_manager.rs`）：设置页改为 macOS 系统设置式双栏布局（`通用`/`快捷键`/`插件中心` + 分组卡片 + 复用 `MHotkeyRow` 等宽键帽）；OCR 与公式窗口新增统一 `48px` 顶栏消除 `840px` 最小宽度溢出；每视图收敛为页脚右侧单一实心蓝主按钮；修复 `配置 Token…` 裁切、插件页底部水平滚动条伪影及关于/插件断行；更新页链接升级为可聚焦的 `MLinkButton`。
+- **原生 Win32/Direct2D 悬浮层质感升级**（`src/native_ui/{snipping_overlay,scroll_capture,gif_recorder,save_toast,pin_window}.rs`）：悬浮工具栏、调色栏、提示胶囊、改字栏、放大镜及滚动/GIF 胶囊统一改用 `pal.card_border` `1px` 细描边、`1px` 顶部内高光与柔和环境阴影，消除硬编码低对比度色值。
+- **文档与代码质量**：更新 `DESIGN.md` 对齐新规范，修复 `src/core/theme.rs` 2 处 `clippy::unnecessary_map_or` 告警。
 
 ### v2.1.4 (2026-12-26)
 - **修复箭头标注直线超出箭头尖端**（`src/native_ui/annotations.rs`）：新增 `compute_arrow_geometry()`，将箭杆终点回缩至箭头底边内部（`base_depth * 0.85`）并改用平头终点（`D2D1_CAP_STYLE_FLAT`，保留圆头箭尾），消除粗线圆帽刺穿尖端的问题；极短箭头自动省略箭杆，同时覆盖实时覆盖层与导出/贴图。

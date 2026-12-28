@@ -87,6 +87,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let can_update = has_remote_ver && has_download_url;
 
     win.global::<Theme>().invoke_sync_palette(dark);
+    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
     win.set_current_version(APP_VERSION.into());
     win.set_remote_version(if has_remote_ver { info.version.trim().into() } else { "".into() });
     win.set_can_update(can_update);

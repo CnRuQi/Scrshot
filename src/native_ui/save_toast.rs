@@ -413,9 +413,9 @@ mod win {
             // Capsule body + inset 0.5px hairline border (card_border, never control_border).
             let bg_hex = if hovered {
                 if dark {
-                    0x22262F
+                    0x292E3A
                 } else {
-                    0xF5F9FF
+                    0xF0F6FF
                 }
             } else {
                 pal.card

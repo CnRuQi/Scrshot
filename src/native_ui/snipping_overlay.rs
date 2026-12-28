@@ -128,6 +128,7 @@ struct OverlayState {
     candidate_idx: usize,
     cfg: AppConfig,
     is_dark: bool,
+    reduce_transparency: bool,
     scale: f32,
 
     state: SnippingState,
@@ -388,6 +389,7 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
         candidate_idx: 0,
         cfg,
         is_dark,
+        reduce_transparency: crate::core::theme::detect_reduce_transparency(),
         scale,
         state: SnippingState::Idle,
         selection: RectI::default(),
@@ -827,8 +829,8 @@ fn paint_overlay() {
             let hovered = st.tb_hover_idx == Some(*i);
             let active = matches!(action, TbAction::Tool(t) if *t == st.current_tool);
             let fg = match action {
-                TbAction::Cancel => if hovered { 0xFFFFFF } else { pal.danger },
-                TbAction::Confirm => if hovered { 0xFFFFFF } else { pal.success },
+                TbAction::Cancel => if hovered { 0xFFFFFF } else { pal.danger_text },
+                TbAction::Confirm => if hovered { 0xFFFFFF } else { pal.success_text },
                 _ => {
                     if active {
                         0xFFFFFF
@@ -987,20 +989,42 @@ fn paint_overlay() {
 
             // 7. Magnifier (Idle or Selecting)
             if st.state == SnippingState::Idle || st.state == SnippingState::Selecting {
-                draw_magnifier(rt, &pal, st.text_fmts.magnifier.as_ref(), &st.snapshot, bg_bmp, (mon_bounds, st.cursor_pos, sc));
+                draw_magnifier(rt, &pal, st.text_fmts.magnifier.as_ref(), &st.snapshot, bg_bmp, (mon_bounds, st.cursor_pos, sc, st.reduce_transparency));
             }
 
-            // 8. Floating Miuix Toolbar (Selected)
+            // 8. Floating glass-inspired Toolbar (Selected)
             if st.state == SnippingState::Selected && !st.tb_rect.is_empty() {
+                let panel_alpha = if st.reduce_transparency { 1.0 } else { 0.94 };
+                let hl_alpha = if st.is_dark { 0.10 } else { 0.68 };
                 let r1 = st.tb_row1_rect;
                 let tr1 = D2D_RECT_F { left: r1.x as f32, top: r1.y as f32, right: r1.right() as f32, bottom: r1.bottom() as f32 };
-                if let (Ok(bg), Ok(bd), Ok(sh)) = (
-                    rt.CreateSolidColorBrush(&d2d_color(pal.card, 0.98), None),
-                    rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
-                    rt.CreateSolidColorBrush(&d2d_color(0x000000, if st.is_dark { 0.30 } else { 0.14 }), None),
+                for step in (1..=3).rev() {
+                    let expand = step as f32 * 1.6 * sc;
+                    let a = (if st.is_dark { 0.12 } else { 0.055 }) * (1.0 - step as f32 / 4.0);
+                    if let Ok(sh) = rt.CreateSolidColorBrush(&d2d_color(0x000000, a), None) {
+                        rt.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F { left: tr1.left - expand, top: tr1.top - expand * 0.4 + 1.8 * sc, right: tr1.right + expand, bottom: tr1.bottom + expand + 1.8 * sc },
+                                radiusX: 12.0 * sc + expand * 0.45,
+                                radiusY: 12.0 * sc + expand * 0.45,
+                            },
+                            &sh,
+                        );
+                    }
+                }
+                if let (Ok(bg), Ok(bd), Ok(hl)) = (
+                    rt.CreateSolidColorBrush(&d2d_color(pal.card, panel_alpha), None),
+                    rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                    rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                 ) {
-                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: tr1.left - 1.0, top: tr1.top + 2.0, right: tr1.right + 1.0, bottom: tr1.bottom + 4.0 }, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &sh);
                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr1, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bg);
+                    rt.DrawLine(
+                        Vector2 { X: tr1.left + 12.0 * sc, Y: tr1.top + 1.0 },
+                        Vector2 { X: tr1.right - 12.0 * sc, Y: tr1.top + 1.0 },
+                        &hl,
+                        1.0,
+                        None,
+                    );
                     rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr1, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bd, 1.0, None);
                 }
 
@@ -1020,7 +1044,7 @@ fn paint_overlay() {
                     let active = matches!(action, TbAction::Tool(t) if *t == st.current_tool);
                     let bg_hex = match action {
                         TbAction::Cancel => Some(if pressed { pal.danger_hover } else if hovered { pal.danger } else { pal.danger_soft }),
-                        TbAction::Confirm => Some(if pressed { if st.is_dark { 0x28A76B } else { 0x138A57 } } else if hovered { pal.success } else { pal.success_soft }),
+                        TbAction::Confirm => Some(if pressed { pal.success_pressed } else if hovered { pal.success } else { pal.success_soft }),
                         _ => {
                             if active {
                                 Some(if pressed { pal.primary_pressed } else { pal.primary })
@@ -1061,12 +1085,20 @@ fn paint_overlay() {
                             ty = (st.tb_rect.bottom() as f32 + 6.0 * sc).min(max_y);
                         }
                         let tr = D2D_RECT_F { left: tx, top: ty, right: tx + tw_px, bottom: ty + th_px };
-                        if let (Ok(bg), Ok(bd), Ok(fg)) = (
-                            rt.CreateSolidColorBrush(&d2d_color(pal.card, 0.96), None),
-                            rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
+                        if let (Ok(bg), Ok(bd), Ok(hl), Ok(fg)) = (
+                            rt.CreateSolidColorBrush(&d2d_color(pal.card, panel_alpha), None),
+                            rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                            rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                             rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
                         ) {
                             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bg);
+                            rt.DrawLine(
+                                Vector2 { X: tr.left + 7.0 * sc, Y: tr.top + 1.0 },
+                                Vector2 { X: tr.right - 7.0 * sc, Y: tr.top + 1.0 },
+                                &hl,
+                                1.0,
+                                None,
+                            );
                             rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bd, 1.0, None);
                             if let Some(fmt) = st.text_fmts.tooltip.as_ref() {
                                 let wtxt: Vec<u16> = tip.encode_utf16().collect();
@@ -1080,11 +1112,19 @@ fn paint_overlay() {
                 if !st.tb_row2_rect.is_empty() {
                     let r2 = st.tb_row2_rect;
                     let tr2 = D2D_RECT_F { left: r2.x as f32, top: r2.y as f32, right: r2.right() as f32, bottom: r2.bottom() as f32 };
-                    if let (Ok(bg), Ok(bd)) = (
-                        rt.CreateSolidColorBrush(&d2d_color(pal.card, 0.98), None),
-                        rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
+                    if let (Ok(bg), Ok(bd), Ok(hl)) = (
+                        rt.CreateSolidColorBrush(&d2d_color(pal.card, panel_alpha), None),
+                        rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                        rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                     ) {
                         rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr2, radiusX: 10.0 * sc, radiusY: 10.0 * sc }, &bg);
+                        rt.DrawLine(
+                            Vector2 { X: tr2.left + 10.0 * sc, Y: tr2.top + 1.0 },
+                            Vector2 { X: tr2.right - 10.0 * sc, Y: tr2.top + 1.0 },
+                            &hl,
+                            1.0,
+                            None,
+                        );
                         rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr2, radiusX: 10.0 * sc, radiusY: 10.0 * sc }, &bd, 1.0, None);
                     }
                     for (ci, &(col, cr)) in st.tb_color_rects.iter().enumerate() {
@@ -1145,11 +1185,21 @@ fn paint_overlay() {
             if st.editing_char.is_some() && !st.char_bar_rect.is_empty() {
                 let cr = st.char_bar_rect;
                 let tr = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
-                if let (Ok(bg), Ok(bd)) = (
-                    rt.CreateSolidColorBrush(&d2d_color(pal.card, 0.98), None),
-                    rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
+                let char_alpha = if st.reduce_transparency { 1.0 } else { 0.94 };
+                let char_hl_alpha = if st.is_dark { 0.10 } else { 0.68 };
+                if let (Ok(bg), Ok(bd), Ok(hl)) = (
+                    rt.CreateSolidColorBrush(&d2d_color(pal.card, char_alpha), None),
+                    rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                    rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, char_hl_alpha), None),
                 ) {
                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 8.0 * sc, radiusY: 8.0 * sc }, &bg);
+                    rt.DrawLine(
+                        Vector2 { X: tr.left + 8.0 * sc, Y: tr.top + 1.0 },
+                        Vector2 { X: tr.right - 8.0 * sc, Y: tr.top + 1.0 },
+                        &hl,
+                        1.0,
+                        None,
+                    );
                     rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 8.0 * sc, radiusY: 8.0 * sc }, &bd, 1.0, None);
                 }
                 if let Some(fmt) = st.text_fmts.char_bar.as_ref() {
@@ -1165,7 +1215,7 @@ fn paint_overlay() {
                         } else {
                             pal.control
                         };
-                        let txt_c = if id == 7 { 0xFFFFFF } else if id == 2 && st.char_bold { pal.primary_soft_text } else if id == 6 { pal.danger } else { pal.text_primary };
+                        let txt_c = if id == 7 { 0xFFFFFF } else if id == 2 && st.char_bold { pal.primary_soft_text } else if id == 6 { pal.danger_text } else { pal.text_primary };
                         if let (Ok(bb), Ok(tb)) = (rt.CreateSolidColorBrush(&d2d_color(fill, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(txt_c, 1.0), None)) {
                             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dbr, radiusX: 5.0 * sc, radiusY: 5.0 * sc }, &bb);
                             let wtxt: Vec<u16> = lbl.encode_utf16().collect();
@@ -1192,9 +1242,9 @@ unsafe fn draw_magnifier(
     fmt: Option<&windows::Win32::Graphics::DirectWrite::IDWriteTextFormat>,
     snap: &ScreenSnapshot,
     bg_bmp: &windows::Win32::Graphics::Direct2D::ID2D1Bitmap,
-    view: (RectI, (i32, i32), f32),
+    view: (RectI, (i32, i32), f32, bool),
 ) {
-    let (mon_bounds, cursor, sc) = view;
+    let (mon_bounds, cursor, sc, reduce_transparency) = view;
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
@@ -1229,13 +1279,35 @@ unsafe fn draw_magnifier(
     ty = ty.clamp(min_ty, (mon_bounds.bottom() as f32 - box_h - 2.0).max(min_ty));
 
     let bg_r = D2D_RECT_F { left: tx, top: ty, right: tx + box_w, bottom: ty + box_h };
-    if let (Ok(bg), Ok(bd), Ok(sh)) = (
-        rt.CreateSolidColorBrush(&d2d_color(pal.card, 0.96), None),
-        rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
-        rt.CreateSolidColorBrush(&d2d_color(0x000000, if pal.is_dark { 0.30 } else { 0.14 }), None),
+    let mag_alpha = if reduce_transparency { 1.0 } else { 0.94 };
+    let mag_hl_alpha = if pal.is_dark { 0.10 } else { 0.68 };
+    for step in (1..=3).rev() {
+        let expand = step as f32 * 1.6 * sc;
+        let a = (if pal.is_dark { 0.12 } else { 0.055 }) * (1.0 - step as f32 / 4.0);
+        if let Ok(sh) = rt.CreateSolidColorBrush(&d2d_color(0x000000, a), None) {
+            rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F { left: bg_r.left - expand, top: bg_r.top - expand * 0.4 + 1.8 * sc, right: bg_r.right + expand, bottom: bg_r.bottom + expand + 1.8 * sc },
+                    radiusX: 12.0 * sc + expand * 0.45,
+                    radiusY: 12.0 * sc + expand * 0.45,
+                },
+                &sh,
+            );
+        }
+    }
+    if let (Ok(bg), Ok(bd), Ok(hl)) = (
+        rt.CreateSolidColorBrush(&d2d_color(pal.card, mag_alpha), None),
+        rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+        rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, mag_hl_alpha), None),
     ) {
-        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: bg_r.left - 1.0, top: bg_r.top + 2.0, right: bg_r.right + 1.0, bottom: bg_r.bottom + 4.0 }, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &sh);
         rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bg_r, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bg);
+        rt.DrawLine(
+            Vector2 { X: bg_r.left + 12.0 * sc, Y: bg_r.top + 1.0 },
+            Vector2 { X: bg_r.right - 12.0 * sc, Y: bg_r.top + 1.0 },
+            &hl,
+            1.0,
+            None,
+        );
         rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bg_r, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bd, 1.0, None);
     }
 

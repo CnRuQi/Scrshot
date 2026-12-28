@@ -61,7 +61,7 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             id: "translation-en-zh".into(),
             name: "离线中英双向神经网络翻译扩展包".into(),
             category: "离线翻译".into(),
-            description: "基于 CTranslate2 int8 量化神经网络翻译引擎与 Argos 中英双向模型，提供纯本地高精度离线互译。0 联网请求，商业机密与私有代码 100% 隐私安全。".into(),
+            description: "基于 CTranslate2 int8 量化神经网络翻译引擎与 Argos 中英双向模型，提供纯本地高精度离线互译。0 联网请求，私密内容全程本地安全处理。".into(),
             size_display: "181 MB".into(),
             size_bytes: 189_999_215,
             download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip".into(),

@@ -33,12 +33,12 @@ export component PluginsPanel inherits VerticalLayout {
 
     spacing: 10px;
 
-    // Compact action bar: search + dir/import/refresh
+    // Compact action bar: search + dir/import/refresh (all secondary to respect single primary budget)
     HorizontalLayout {
         spacing: 8px;
         LineEdit {
             horizontal-stretch: 1;
-            height: 34px;
+            height: 32px;
             placeholder-text: "搜索插件名称、分类或描述…";
             text <=> root.search-text;
             edited(t) => { root.filter-changed(t, root.selected-category); }
@@ -49,41 +49,42 @@ export component PluginsPanel inherits VerticalLayout {
                 label: "打开目录";
                 icon: @image-url("../resources/icons/ui/ui_folder.svg");
                 has-icon: true;
-                width: 96px;
-                height: 34px;
+                width: 92px;
+                height: 32px;
                 clicked => { root.open-dir-clicked(); }
             }
         }
         VerticalLayout {
             alignment: center;
             MButton {
-                label: "本地导入 ZIP";
-                icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                label: "导入 ZIP";
+                icon: @image-url("../resources/icons/ui/ui_download.svg");
                 has-icon: true;
-                primary: true;
-                width: 124px;
-                height: 34px;
+                width: 96px;
+                height: 32px;
                 clicked => { root.import-zip-clicked(); }
             }
         }
         VerticalLayout {
             alignment: center;
             MButton {
-                label: "刷新";
                 icon: @image-url("../resources/icons/ui/ui_update.svg");
                 has-icon: true;
-                width: 74px;
-                height: 34px;
+                label: "";
+                accessible-name: "刷新本地插件状态";
+                width: 32px;
+                height: 32px;
                 clicked => { root.refresh-clicked(); }
             }
         }
     }
 
-    // Category capsule tabs
+    // Category segmented filter
     HorizontalLayout {
         alignment: start;
         MSegmentedTabs {
-            width: 356px;
+            compact: true;
+            width: 344px;
             item-min-width: 82px;
             labels: root.category-labels;
             current-index <=> root.category-index;
@@ -102,10 +103,10 @@ export component PluginsPanel inherits VerticalLayout {
         border-width: 1px;
         border-color: root.toast-is-error ? Theme.danger : Theme.card-border;
         border-radius: 10px;
-        min-height: 32px;
+        min-height: 34px;
         HorizontalLayout {
             padding-left: 12px;
-            padding-right: 12px;
+            padding-right: 8px;
             padding-top: 5px;
             padding-bottom: 5px;
             spacing: 8px;
@@ -134,8 +135,9 @@ export component PluginsPanel inherits VerticalLayout {
                     icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
                     has-icon: true;
                     label: "";
-                    width: 24px;
-                    height: 24px;
+                    accessible-name: "关闭提示";
+                    width: 28px;
+                    height: 28px;
                     clicked => { root.toast-msg = ""; root.toast-is-error = false; }
                 }
             }
@@ -144,9 +146,10 @@ export component PluginsPanel inherits VerticalLayout {
 
     ScrollView {
         vertical-stretch: 1;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         VerticalLayout {
             spacing: 10px;
-            padding-top: 4px;
+            padding-top: 2px;
             padding-bottom: 8px;
             padding-right: 16px;
 
@@ -160,8 +163,8 @@ export component PluginsPanel inherits VerticalLayout {
                         MIconBadge {
                             icon: @image-url("../resources/icons/ui/ui_plugin.svg");
                             accent: false;
-                            size: 44px;
-                            icon-size: 22px;
+                            size: 42px;
+                            icon-size: 20px;
                         }
                     }
                     Text {
@@ -174,8 +177,8 @@ export component PluginsPanel inherits VerticalLayout {
                         alignment: center;
                         MButton {
                             label: "重置筛选";
-                            width: 96px;
-                            height: 32px;
+                            width: 92px;
+                            height: 30px;
                             clicked => {
                                 root.search-text = "";
                                 root.selected-category = "全部";
@@ -189,30 +192,30 @@ export component PluginsPanel inherits VerticalLayout {
 
             for p in root.plugins: MCard {
                 VerticalLayout {
-                    padding: 15px;
+                    padding: 14px;
                     spacing: 10px;
 
                     HorizontalLayout {
-                        spacing: 14px;
+                        spacing: 12px;
                         VerticalLayout {
                             alignment: center;
                             if p.icon-kind == 1: MIconBadge {
                                 icon: @image-url("../resources/icons/ui/ui_globe.svg");
                                 accent: true;
-                                size: 42px;
-                                icon-size: 20px;
+                                size: 38px;
+                                icon-size: 18px;
                             }
                             if p.icon-kind == 2: MIconBadge {
                                 icon: @image-url("../resources/icons/toolbar/tool_formula.svg");
                                 accent: true;
-                                size: 42px;
-                                icon-size: 20px;
+                                size: 38px;
+                                icon-size: 18px;
                             }
                             if p.icon-kind != 1 && p.icon-kind != 2: MIconBadge {
                                 icon: @image-url("../resources/icons/toolbar/tool_ocr.svg");
                                 accent: true;
-                                size: 42px;
-                                icon-size: 20px;
+                                size: 38px;
+                                icon-size: 18px;
                             }
                         }
                         VerticalLayout {
@@ -251,8 +254,8 @@ export component PluginsPanel inherits VerticalLayout {
                             }
                         }
                         VerticalLayout {
-                            min-width: 116px;
-                            max-width: 200px;
+                            min-width: 112px;
+                            max-width: 196px;
                             spacing: 6px;
                             alignment: center;
                             HorizontalLayout {
@@ -286,17 +289,19 @@ export component PluginsPanel inherits VerticalLayout {
                                     label: p.status-code == 4 ? "重试" : "下载安装";
                                     icon: @image-url("../resources/icons/ui/ui_download.svg");
                                     has-icon: true;
-                                    primary: true;
-                                    width: p.status-code == 4 ? 82px : 102px;
-                                    height: 30px;
+                                    tinted: true;
+                                    pill: true;
+                                    width: p.status-code == 4 ? 80px : 98px;
+                                    height: 28px;
                                     clicked => { root.install-clicked(p.id); }
                                 }
                                 if p.status-code == 1: MButton {
                                     label: "取消";
                                     icon: @image-url("../resources/icons/ui/ui_stop.svg");
                                     has-icon: true;
-                                    width: 78px;
-                                    height: 30px;
+                                    pill: true;
+                                    width: 76px;
+                                    height: 28px;
                                     clicked => { root.cancel-clicked(p.id); }
                                 }
                                 if p.status-code == 3: MButton {
@@ -304,8 +309,9 @@ export component PluginsPanel inherits VerticalLayout {
                                     icon: @image-url("../resources/icons/ui/ui_trash.svg");
                                     has-icon: true;
                                     danger: true;
-                                    width: 78px;
-                                    height: 30px;
+                                    pill: true;
+                                    width: 76px;
+                                    height: 28px;
                                     clicked => { root.uninstall-clicked(p.id); }
                                 }
                             }
@@ -323,7 +329,7 @@ export component PluginsPanel inherits VerticalLayout {
                             border-radius: 3px;
                             width: parent.width * Math.clamp(p.progress, 0.0, 1.0);
                             background: Theme.primary;
-                            animate width { duration: 150ms; easing: ease-out; }
+                            animate width { duration: Theme.anim-fast; easing: ease-out; }
                         }
                     }
                 }

@@ -27,6 +27,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         return 1;
     };
     win.global::<Theme>().invoke_sync_palette(dark);
+    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
     win.set_token_input(cfg.simple_tex_token.clone().into());
     win.set_no_token_banner(cfg.simple_tex_token.trim().is_empty());
 

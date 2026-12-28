@@ -138,6 +138,7 @@ pub fn normalize_recorded_hotkey(text: &str, ctrl: bool, alt: bool, shift: bool,
 
 fn sync_theme(win: &SettingsWindow, dark: bool) {
     win.global::<Theme>().invoke_sync_palette(dark);
+    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
 }
 
 fn row(id: &str, title: &str, desc: &str, value: &str) -> HotkeyRow {

@@ -1,16 +1,16 @@
-import { Theme, MCard, MButton, MStatusPill } from "theme.slint";
+import { Theme, MCard, MButton, MStatusPill, MInsetDivider } from "theme.slint";
 
 export component AboutWindow inherits Window {
     title: "关于 Scrshot";
     icon: @image-url("../resources/app_icon_256.png");
     preferred-width: 440px;
     preferred-height: 360px;
-    min-width: 400px;
+    min-width: 390px;
     min-height: 330px;
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> app-version: "2.1.4";
+    in property <string> app-version: "2.1.5";
     in property <image> app-icon;
     callback ok-clicked();
 
@@ -25,91 +25,108 @@ export component AboutWindow inherits Window {
         }
 
         VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
+            padding: 0px;
+            spacing: 0px;
 
-            MCard {
+            VerticalLayout {
                 vertical-stretch: 1;
-                VerticalLayout {
-                    padding: 20px;
-                    spacing: 12px;
+                padding-left: 22px;
+                padding-right: 22px;
+                padding-top: 22px;
+                padding-bottom: 16px;
+                spacing: 14px;
+                alignment: center;
 
+                // Centered macOS About identity block
+                VerticalLayout {
+                    spacing: 6px;
+                    alignment: center;
                     HorizontalLayout {
-                        spacing: 14px;
-                        VerticalLayout {
-                            alignment: center;
-                            Image {
-                                width: 52px;
-                                height: 52px;
-                                source: root.app-icon;
-                                image-fit: contain;
-                            }
+                        alignment: center;
+                        Image {
+                            width: 56px;
+                            height: 56px;
+                            source: root.app-icon;
+                            image-fit: contain;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Text {
+                            text: "Scrshot";
+                            color: Theme.text;
+                            font-size: 19px;
+                            font-weight: 700;
+                            vertical-alignment: center;
                         }
                         VerticalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 4px;
                             alignment: center;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                alignment: start;
-                                Text {
-                                    text: "Scrshot";
-                                    color: Theme.text;
-                                    font-size: 18px;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    MStatusPill {
-                                        label: "v" + root.app-version;
-                                        tone: 1;
-                                    }
-                                }
+                            MStatusPill {
+                                label: "v" + root.app-version;
+                                tone: 1;
+                            }
+                        }
+                    }
+                    Text {
+                        text: "轻量、低延迟的 Windows 截贴图与离线 OCR 工具";
+                        color: Theme.text-sub;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // Inset details card
+                MCard {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: "本地优先";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 600;
                             }
                             Text {
-                                text: "轻量、低延迟的 Windows 截贴图与离线 OCR 工具\nRust + Win32/Direct2D + Slint";
+                                text: "截图、标注与离线 OCR 全程在本机完成，不上传任何屏幕内容。\n弹窗按需启动、关闭即销毁释放内存。";
                                 color: Theme.text-sub;
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
                         }
-                    }
-
-                    Rectangle { height: 1px; background: Theme.divider; }
-
-                    Text {
-                        text: "本地优先";
-                        color: Theme.text;
-                        font-size: 13px;
-                        font-weight: 600;
-                    }
-                    Text {
-                        text: "截图、标注与离线 OCR 全程在本机完成，不上传任何屏幕内容。弹窗按需启动、关闭即销毁释放内存。";
-                        color: Theme.text-sub;
-                        font-size: 12.5px;
-                        wrap: word-wrap;
-                    }
-
-                    Rectangle { height: 1px; background: Theme.divider; }
-
-                    Text {
-                        text: "开源许可协议：GNU GPL v3.0\nCopyright © 2026 Scrshot. All rights reserved.";
-                        color: Theme.text-meta;
-                        font-size: 12px;
-                        wrap: word-wrap;
+                        MInsetDivider { inset-left: 0px; }
+                        Text {
+                            text: "开源许可协议：GNU GPL v3.0\nCopyright © 2026 Scrshot. All rights reserved.";
+                            color: Theme.text-meta;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
 
-            HorizontalLayout {
-                alignment: end;
-                MButton {
-                    label: "确定";
-                    primary: true;
-                    width: 96px;
-                    height: 36px;
-                    clicked => { root.ok-clicked(); }
+            Rectangle { height: 1px; background: Theme.divider; }
+
+            Rectangle {
+                height: 52px;
+                background: Theme.toolbar;
+
+                HorizontalLayout {
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        MButton {
+                            label: "完成";
+                            primary: true;
+                            width: 88px;
+                            height: 32px;
+                            clicked => { root.ok-clicked(); }
+                        }
+                    }
                 }
             }
         }

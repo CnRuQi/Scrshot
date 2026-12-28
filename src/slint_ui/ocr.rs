@@ -128,6 +128,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         return 1;
     };
     win.global::<Theme>().invoke_sync_palette(dark);
+    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
 
     let rapid_ok = is_rapidocr_ready();
     let win_ocr_ok = if smoke_test { true } else { is_windows_ocr_ready() };

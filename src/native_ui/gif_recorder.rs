@@ -284,9 +284,20 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                     rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
                                 }
                             }
-                            if let (Ok(bg), Ok(bd)) = (rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.9), None)) {
+                            if let (Ok(bg), Ok(bd), Ok(hl)) = (
+                                rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None),
+                                rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
+                                rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }), None),
+                            ) {
                                 let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
                                 rt.FillRoundedRectangle(&rr, &bg);
+                                rt.DrawLine(
+                                    Vector2 { X: pr.left + rad, Y: pr.top + 1.0 },
+                                    Vector2 { X: pr.right - rad, Y: pr.top + 1.0 },
+                                    &hl,
+                                    1.0,
+                                    None,
+                                );
                                 rt.DrawRoundedRectangle(&rr, &bd, 1.0, None);
                             }
                             if let Ok(db) = rt.CreateSolidColorBrush(&d2d_color(if rec { pal.danger } else { pal.warning }, 1.0), None) {
@@ -312,8 +323,7 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             let (act_bg, act_txt) = if rec {
                                 (if pressed == 1 && hover == 1 { pal.primary_pressed } else if hover == 1 { pal.primary_hover } else { pal.primary }, "停止并保存")
                             } else {
-                                let danger_pressed = if dark { 0xC93834 } else { 0xB72624 };
-                                (if pressed == 1 && hover == 1 { danger_pressed } else if hover == 1 { pal.danger_hover } else { pal.danger }, "开始录制")
+                                (if pressed == 1 && hover == 1 { pal.danger_pressed } else if hover == 1 { pal.danger_hover } else { pal.danger }, "开始录制")
                             };
                             if let (Ok(ab), Ok(wb)) = (rt.CreateSolidColorBrush(&d2d_color(act_bg, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, 1.0), None)) {
                                 let br = D2D_RECT_F { left: ar.x as f32, top: ar.y as f32, right: ar.right() as f32, bottom: ar.bottom() as f32 };
