@@ -11,7 +11,7 @@ export component UpdateWindow inherits Window {
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> current-version: "2.1.5";
+    in property <string> current-version: "2.1.6";
     in property <string> remote-version: "";
     in property <bool> can-update: false;
     in property <string> asset-name: "";
@@ -54,77 +54,86 @@ export component UpdateWindow inherits Window {
             spacing: 0px;
 
             // Header
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 18px;
-                padding-bottom: 12px;
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    MIconBadge {
-                        icon: @image-url("../resources/icons/ui/ui_update.svg");
-                        accent: true;
-                        size: 40px;
-                        icon-size: 20px;
-                    }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 4px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Text {
-                            text: root.remote-version != "" ? ("发现新版本 Scrshot v" + root.remote-version) : "检查更新";
-                            color: Theme.text;
-                            font-size: 17px;
-                            font-weight: 700;
-                            vertical-alignment: center;
+            // (wrapped in a toolbar-tinted + divider shell, matching the header
+            // chrome used by every other window instead of sitting flush on canvas)
+            Rectangle {
+                background: Theme.toolbar;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 18px;
+                    padding-bottom: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        MIconBadge {
+                            icon: @image-url("../resources/icons/ui/ui_update.svg");
+                            accent: true;
+                            size: 40px;
+                            icon-size: 20px;
                         }
-                        VerticalLayout {
-                            alignment: center;
-                            MStatusPill {
-                                label: root.is-downloaded ? "已下载就绪"
-                                    : root.is-downloading ? "正在下载"
-                                    : root.error-text != "" ? "更新出错"
-                                    : (root.remote-version != "" && root.can-update) ? "有新版本"
-                                    : root.remote-version != "" ? "无直链包"
-                                    : "已是最新";
-                                tone: root.is-downloaded ? 2
-                                    : root.is-downloading ? 1
-                                    : root.error-text != "" ? 4
-                                    : (root.remote-version != "" && root.can-update) ? 1
-                                    : root.remote-version != "" ? 3
-                                    : 2;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: root.remote-version != "" ? ("Scrshot v" + root.remote-version) : "检查更新";
+                                overflow: elide;
+                                color: Theme.text;
+                                font-size: 17px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MStatusPill {
+                                    label: root.error-text != "" ? "更新出错"
+                                        : root.is-downloaded ? "下载完成"
+                                        : root.is-downloading ? "正在下载"
+                                        : (root.remote-version != "" && root.can-update) ? "有新版本"
+                                        : root.remote-version != "" ? "需手动下载"
+                                        : "已是最新";
+                                    tone: root.error-text != "" ? 4
+                                        : root.is-downloaded ? 2
+                                        : root.is-downloading ? 1
+                                        : (root.remote-version != "" && root.can-update) ? 1
+                                        : root.remote-version != "" ? 3
+                                        : 2;
+                                }
                             }
                         }
-                    }
-                    Text {
-                        text: root.remote-version != ""
-                            ? ("当前已安装 v" + root.current-version + "  →  最新版本 v" + root.remote-version + "  ·  更新包 " + root.size-mb + " MB")
-                            : ("当前已安装 v" + root.current-version + "（已是最新版本）");
-                        color: Theme.text-sub;
-                        font-size: 12.5px;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        MLinkButton {
-                            label: "下载源：GitHub · CnRuQi/Scrshot";
-                            accessible-name: "在浏览器打开 GitHub 发布页";
-                            clicked => { root.open-github(); }
+                        Text {
+                            text: "当前版本 v" + root.current-version
+                                + (root.can-update ? "  ·  更新包 " + root.size-mb + " MB"
+                                    : root.remote-version != "" ? "  ·  请在发布页选择安装包" : "");
+                            color: Theme.text-sub;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            MLinkButton {
+                                label: "GitHub · CnRuQi/Scrshot";
+                                accessible-name: "在浏览器打开 GitHub 发布页";
+                                clicked => { root.open-github(); }
+                            }
                         }
                     }
                 }
             }
+
+            Rectangle { height: 1px; background: Theme.divider; }
 
             // Release notes body
             VerticalLayout {
                 vertical-stretch: 1;
                 padding-left: 20px;
                 padding-right: 20px;
+                padding-top: 12px;
                 padding-bottom: 14px;
                 spacing: 8px;
 
@@ -146,9 +155,9 @@ export component UpdateWindow inherits Window {
                     }
                 }
 
-                if root.is-downloading || root.is-downloaded || root.error-text != "": VerticalLayout {
+                if root.progress-status != "" || root.error-text != "": VerticalLayout {
                     spacing: 6px;
-                    Rectangle {
+                    if root.is-downloading || root.is-downloaded: Rectangle {
                         height: 6px;
                         border-radius: 3px;
                         background: Theme.surface-track;
@@ -183,35 +192,32 @@ export component UpdateWindow inherits Window {
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 10px;
-                    VerticalLayout {
-                        alignment: center;
-                        MButton {
-                            label: "打开发布页";
-                            width: 96px;
-                            height: 32px;
-                            clicked => { root.open-github(); }
-                        }
-                    }
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
                         MButton {
-                            label: root.is-downloading ? "取消下载" : "稍后提醒";
+                            label: root.is-downloading ? "取消下载" : root.remote-version == "" ? "完成" : "关闭";
+                            primary: root.remote-version == "";
                             width: 88px;
                             height: 32px;
                             clicked => { root.cancel-clicked(); }
                         }
                     }
-                    VerticalLayout {
+                    if root.remote-version != "": VerticalLayout {
                         alignment: center;
                         MButton {
-                            label: root.is-downloaded ? "重启并更新" : (root.is-downloading ? "下载中…" : "立即更新");
+                            label: !root.can-update ? "打开发布页"
+                                : root.is-downloaded ? "重启并更新"
+                                : root.is-downloading ? "下载中…"
+                                : root.error-text != "" ? "重新下载" : "立即更新";
                             primary: true;
-                            enabled: root.is-downloaded || (!root.is-downloading && root.remote-version != "" && root.can-update);
+                            enabled: !root.is-downloading;
                             width: 104px;
                             height: 32px;
                             clicked => {
-                                if root.is-downloaded {
+                                if !root.can-update {
+                                    root.open-github();
+                                } else if root.is-downloaded {
                                     root.restart-and-update();
                                 } else {
                                     root.start-update();

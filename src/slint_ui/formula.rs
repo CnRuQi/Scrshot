@@ -7,7 +7,7 @@ use crate::core::formula::{
 use crate::core::image_exporter::{bgra_to_rgba, load_image_to_bgra};
 use crate::core::ipc::{notify_daemon, WM_IPC_OPEN_PLUGINS};
 use crate::core::theme::is_dark_mode;
-use crate::slint_ui::{arg_value, cli_theme_override, rgba_to_slint_image, run_window, TempFileGuard};
+use crate::slint_ui::{arg_value, cli_theme_override, copy_handler, rgba_to_slint_image, run_window, TempFileGuard};
 use crate::{FormulaWindow, Theme};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
@@ -44,7 +44,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let loaded = image_path.as_ref().and_then(|p| load_image_to_bgra(p).ok());
     img_guard.cleanup_now();
 
-    let img_arc = Arc::new(loaded);
+    let img_arc = loaded.map(|(pixels, w, h)| (Arc::new(pixels), w, h));
     if let Some((bgra, w, h)) = img_arc.as_ref() {
         let rgba = bgra_to_rgba(bgra);
         win.set_source_image(rgba_to_slint_image(&rgba, *w, *h));
@@ -114,7 +114,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let seq_c = req_seq.clone();
         let tr = trigger_render.clone();
         move |w_weak: slint::Weak<FormulaWindow>, mode: &'static str| {
-            let Some((bgra, iw, ih)) = img_c.as_ref().clone() else {
+            let Some((bgra, iw, ih)) = img_c.clone() else {
                 if let Some(w) = w_weak.upgrade() {
                     w.set_is_loading(false);
                     w.set_error_kind(3);
@@ -155,7 +155,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                                 w.set_channel_index(1);
                                 w.set_no_token_banner(false);
                                 w.set_error_kind(2);
-                                w.set_render_placeholder("离线模式已禁用自动外发，可点击右上角「在线渲染预览」".into());
+                                w.set_render_placeholder("已离线识别。需要预览时，可点击右上角的「在线渲染预览」。".into());
                                 w.set_show_online_render_btn(true);
                             } else {
                                 tr_t(w_weak.clone(), res.latex, my_seq);
@@ -258,45 +258,24 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         });
     }
 
-    {
-        let weak = win.as_weak();
-        win.on_copy_latex_clicked(move |txt| {
-            let _ = set_clipboard_text(txt.trim());
-            if let Some(w) = weak.upgrade() {
-                w.set_copy_latex_label("已复制".into());
-                let w2 = weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
-                    if let Some(ww) = w2.upgrade() { ww.set_copy_latex_label("复制 LaTeX".into()); }
-                });
-            }
-        });
-    }
-    {
-        let weak = win.as_weak();
-        win.on_copy_md_clicked(move |txt| {
-            let _ = set_clipboard_text(&to_block_markdown(txt.as_str()));
-            if let Some(w) = weak.upgrade() {
-                w.set_copy_md_label("已复制".into());
-                let w2 = weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
-                    if let Some(ww) = w2.upgrade() { ww.set_copy_md_label("复制 Markdown".into()); }
-                });
-            }
-        });
-    }
-    {
-        let weak = win.as_weak();
-        win.on_copy_word_clicked(move |txt| {
-            let _ = set_clipboard_text(&to_word_mathml(txt.as_str()));
-            if let Some(w) = weak.upgrade() {
-                w.set_copy_word_label("已复制".into());
-                let w2 = weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
-                    if let Some(ww) = w2.upgrade() { ww.set_copy_word_label("复制 Word 公式".into()); }
-                });
-            }
-        });
-    }
+    win.on_copy_latex_clicked(copy_handler(
+        &win,
+        win.get_copy_latex_label(),
+        FormulaWindow::set_copy_latex_label,
+        |text| set_clipboard_text(text.trim()),
+    ));
+    win.on_copy_md_clicked(copy_handler(
+        &win,
+        win.get_copy_md_label(),
+        FormulaWindow::set_copy_md_label,
+        |text| set_clipboard_text(&to_block_markdown(text)),
+    ));
+    win.on_copy_word_clicked(copy_handler(
+        &win,
+        win.get_copy_word_label(),
+        FormulaWindow::set_copy_word_label,
+        |text| set_clipboard_text(&to_word_mathml(text)),
+    ));
 
     {
         let weak = win.as_weak();

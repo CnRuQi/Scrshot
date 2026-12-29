@@ -23,7 +23,15 @@ export component SettingsWindow inherits Window {
     default-font-family: "Microsoft YaHei UI";
 
     in-out property <int> active-tab: 0;
-    in property <string> app-version: "2.1.5";
+    property <[string]> tab-labels: ["通用", "快捷键", "插件中心", "网络与更新"];
+    property <bool> has-update: root.update-check-state == 3 && root.pending-remote-version != "";
+    changed active-tab => {
+        root.recording-id = "";
+        if root.active-tab == 2 {
+            root.plugin-filter-changed(root.plugin-search-text, root.plugin-selected-category);
+        }
+    }
+    in property <string> app-version: "2.1.6";
 
     // General tab bindings
     in-out property <bool> auto-start: false;
@@ -38,7 +46,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> proxy-proto-index: 0; // 0=HTTP, 1=SOCKS5
     in-out property <string> proxy-host: "127.0.0.1";
     in-out property <string> proxy-port: "7890";
-    in-out property <string> proxy-test-msg: "未测试";
+    in-out property <string> proxy-test-msg;
     in-out property <int> proxy-test-state: 0; // 0=idle, 1=testing, 2=ok, 3=fail
     in-out property <int> download-threads-index: 2; // 0=1, 1=2, 2=4, 3=8, 4=16
     in-out property <bool> download-auto-reconnect: true;
@@ -47,7 +55,16 @@ export component SettingsWindow inherits Window {
     in-out property <string> update-check-msg: "";
     in-out property <string> pending-remote-version: "";
     in-out property <string> error-banner: "";
-    in-out property <string> info-banner: "";
+    in-out property <bool> reset-pending: false;
+
+    function proxy-changed() {
+        root.proxy-test-state = 0;
+        if root.active-tab == 3 { root.error-banner = ""; }
+    }
+    changed proxy-type-index => { root.proxy-changed(); }
+    changed proxy-proto-index => { root.proxy-changed(); }
+    changed proxy-host => { root.proxy-changed(); }
+    changed proxy-port => { root.proxy-changed(); }
 
     // Hotkey tab bindings
     in-out property <[HotkeyRow]> global-hotkeys: [];
@@ -55,6 +72,13 @@ export component SettingsWindow inherits Window {
     in-out property <[HotkeyRow]> tool-hotkeys: [];
     in-out property <[HotkeyRow]> pin-hotkeys: [];
     in-out property <string> recording-id: "";
+    in-out property <int> hotkey-group: 0;
+    property <[{label: string, icon: image, items: [HotkeyRow]}]> hotkey-groups: [
+        { label: "全局快捷键", icon: @image-url("../resources/icons/ui/ui_globe.svg"), items: root.global-hotkeys },
+        { label: "截图操作", icon: @image-url("../resources/icons/ui/ui_snip.svg"), items: root.snip-hotkeys },
+        { label: "标注工具", icon: @image-url("../resources/icons/toolbar/tool_pencil.svg"), items: root.tool-hotkeys },
+        { label: "贴图窗口", icon: @image-url("../resources/icons/toolbar/tool_pin.svg"), items: root.pin-hotkeys },
+    ];
 
     // Plugins tab bindings
     in property <[PluginRow]> plugins: [];
@@ -106,12 +130,16 @@ export component SettingsWindow inherits Window {
         }
 
         HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
             padding: 0px;
             spacing: 0px;
 
             // Left macOS System Settings Sidebar
             Rectangle {
-                width: 204px;
+                width: Math.clamp(root.width * 0.225, 164px, 204px);
                 background: Theme.sidebar;
 
                 VerticalLayout {
@@ -120,16 +148,16 @@ export component SettingsWindow inherits Window {
 
                     // App identity header
                     HorizontalLayout {
-                        padding-left: 14px;
+                        padding-left: 20px;
                         padding-right: 14px;
-                        padding-top: 18px;
-                        padding-bottom: 14px;
+                        padding-top: 21px;
+                        padding-bottom: 20px;
                         spacing: 10px;
                         VerticalLayout {
                             alignment: center;
                             Image {
-                                width: 28px;
-                                height: 28px;
+                                width: 34px;
+                                height: 34px;
                                 source: @image-url("../resources/app_icon_256.png");
                                 image-fit: contain;
                             }
@@ -141,7 +169,7 @@ export component SettingsWindow inherits Window {
                             Text {
                                 text: "Scrshot";
                                 color: Theme.text;
-                                font-size: 14px;
+                                font-size: 16px;
                                 font-weight: 700;
                             }
                             Text {
@@ -152,39 +180,23 @@ export component SettingsWindow inherits Window {
                         }
                     }
 
-                    // Navigation items
                     VerticalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        padding-top: 4px;
-                        spacing: 4px;
+                        accessible-role: tab-list;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 5px;
 
-                        MSidebarItem {
-                            label: "通用";
-                            icon: @image-url("../resources/icons/ui/ui_settings.svg");
-                            selected: root.active-tab == 0;
-                            badge-dot: root.update-check-state == 3 && root.pending-remote-version != "";
-                            clicked => {
-                                root.recording-id = "";
-                                root.active-tab = 0;
-                            }
-                        }
-                        MSidebarItem {
-                            label: "快捷键";
-                            icon: @image-url("../resources/icons/ui/ui_keyboard.svg");
-                            selected: root.active-tab == 1;
-                            clicked => {
-                                root.active-tab = 1;
-                            }
-                        }
-                        MSidebarItem {
-                            label: "插件中心";
-                            icon: @image-url("../resources/icons/ui/ui_plugin.svg");
-                            selected: root.active-tab == 2;
-                            clicked => {
-                                root.recording-id = "";
-                                root.active-tab = 2;
-                            }
+                        for tab-icon[i] in [
+                            @image-url("../resources/icons/ui/ui_settings.svg"),
+                            @image-url("../resources/icons/ui/ui_keyboard.svg"),
+                            @image-url("../resources/icons/ui/ui_plugin.svg"),
+                            @image-url("../resources/icons/ui/ui_globe.svg"),
+                        ]: MSidebarItem {
+                            label: root.tab-labels[i];
+                            icon: tab-icon;
+                            selected: root.active-tab == i;
+                            badge-dot: i == 3 && root.has-update;
+                            clicked => { root.active-tab = i; }
                         }
                     }
 
@@ -214,30 +226,37 @@ export component SettingsWindow inherits Window {
                         padding-right: 20px;
                         spacing: 12px;
 
-                        VerticalLayout {
+                        Text {
                             horizontal-stretch: 1;
+                            text: root.tab-labels[root.active-tab];
+                            color: Theme.text;
+                            font-size: 18px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        if root.active-tab == 1: Text {
+                            text: root.recording-id == "" ? "点击键帽修改快捷键" : "按下新快捷键，Esc 取消";
+                            color: root.recording-id == "" ? Theme.text-sub : Theme.primary-soft-text;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        if root.recording-id != "": VerticalLayout {
                             alignment: center;
-                            spacing: 1px;
-                            Text {
-                                text: root.active-tab == 0 ? "通用" : root.active-tab == 1 ? "快捷键" : "插件中心";
-                                color: Theme.text;
-                                font-size: 16px;
-                                font-weight: 700;
-                            }
-                            Text {
-                                text: root.active-tab == 0 ? "启动、外观、保存目录、网络代理与更新"
-                                    : root.active-tab == 1 ? "点击键帽录制新按键，Esc 取消录制"
-                                    : "管理本地离线 OCR、翻译与公式识别插件";
-                                color: Theme.text-sub;
-                                font-size: 11.5px;
+                            MButton {
+                                label: "取消录制";
+                                tinted: true;
+                                width: 84px;
+                                height: 30px;
+                                clicked => { root.recording-id = ""; }
                             }
                         }
-
-                        if root.active-tab == 0 && root.update-check-state == 3 && root.pending-remote-version != "": VerticalLayout {
+                        if root.active-tab != 3 && root.has-update && root.recording-id == "": VerticalLayout {
                             alignment: center;
-                            MStatusPill {
-                                label: "新版本 v" + root.pending-remote-version;
-                                tone: 1;
+                            MButton {
+                                label: "查看新版本 v" + root.pending-remote-version;
+                                tinted: true;
+                                height: 30px;
+                                clicked => { root.check-update-clicked(); }
                             }
                         }
                     }
@@ -286,7 +305,7 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
-                if root.info-banner != "": HorizontalLayout {
+                if root.reset-pending: HorizontalLayout {
                     padding-left: 20px;
                     padding-right: 20px;
                     padding-top: 10px;
@@ -313,7 +332,7 @@ export component SettingsWindow inherits Window {
                             }
                             Text {
                                 horizontal-stretch: 1;
-                                text: root.info-banner;
+                                text: "已载入全部默认设置。保存后生效，取消可放弃更改。";
                                 color: Theme.primary-soft-text;
                                 font-size: 12px;
                                 vertical-alignment: center;
@@ -323,21 +342,32 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
-                // Tab 0: General — clean macOS inset grouped cards (no redundant row icon boxes)
+                // General
                 if root.active-tab == 0: ScrollView {
                     vertical-stretch: 1;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     VerticalLayout {
                         padding-left: 20px;
                         padding-right: 20px;
-                        padding-top: 12px;
-                        padding-bottom: 12px;
-                        spacing: 12px;
+                        padding-top: 14px;
+                        padding-bottom: 14px;
+                        spacing: 14px;
+                        alignment: start;
 
-                        // Group 1: 启动与外观
+                        VerticalLayout {
+                            spacing: 5px;
+                            MSectionHeader { label: "界面外观"; }
+                            MSegmentedTabs {
+                                theme-previews: true;
+                                labels: ["跟随系统", "浅色", "深色"];
+                                current-index <=> root.theme-index;
+                                selected(idx) => { root.theme-preview(idx); }
+                            }
+                        }
+
                         VerticalLayout {
                             spacing: 6px;
-                            MSectionHeader { label: "启动与外观"; }
+                            MSectionHeader { label: "启动"; }
                             MCard {
                                 VerticalLayout {
                                     padding-left: 16px;
@@ -348,7 +378,7 @@ export component SettingsWindow inherits Window {
 
                                     MSwitchRow {
                                         title: "开机自动启动";
-                                        desc: "随 Windows 登录后台启动 Scrshot";
+                                        desc: "登录 Windows 时在托盘启动 Scrshot";
                                         checked <=> root.auto-start;
                                     }
 
@@ -356,40 +386,13 @@ export component SettingsWindow inherits Window {
 
                                     MSwitchRow {
                                         title: "静默启动";
-                                        desc: "启动后静默驻留托盘，不弹出启动气泡提示";
+                                        desc: "启动时隐藏托盘通知";
                                         checked <=> root.silent-start;
-                                    }
-
-                                    MInsetDivider { inset-left: 0px; }
-
-                                    HorizontalLayout {
-                                        padding-top: 9px;
-                                        padding-bottom: 9px;
-                                        spacing: 12px;
-                                        VerticalLayout {
-                                            horizontal-stretch: 1;
-                                            alignment: center;
-                                            spacing: 2px;
-                                            Text { text: "外观"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "自动感知 Windows 浅色与深色外观，也可手动指定"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            MSegmentedTabs {
-                                                compact: true;
-                                                width: 210px;
-                                                item-min-width: 64px;
-                                                labels: ["跟随系统", "浅色", "深色"];
-                                                current-index <=> root.theme-index;
-                                                selected(idx) => { root.theme-preview(idx); }
-                                            }
-                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Group 2: 截屏与标注
                         VerticalLayout {
                             spacing: 6px;
                             MSectionHeader { label: "截屏与标注"; }
@@ -402,8 +405,8 @@ export component SettingsWindow inherits Window {
                                     spacing: 0px;
 
                                     MSwitchRow {
-                                        title: "窗口与元素智能吸附";
-                                        desc: "鼠标移动时自动吸附窗口与控件轮廓，按 Tab 循环切换候选选区";
+                                        title: "智能吸附";
+                                        desc: "自动选中鼠标下的窗口或控件，按 Tab 切换选区";
                                         checked <=> root.smart-snapping;
                                     }
 
@@ -417,13 +420,13 @@ export component SettingsWindow inherits Window {
                                             horizontal-stretch: 1;
                                             alignment: center;
                                             spacing: 2px;
-                                            Text { text: "文字标注提交方式"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "就地输入支持多行排版，可自选换行与提交规则"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                            Text { text: "文字标注"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "选择提交和换行的按键"; color: Theme.text-sub; font-size: 11.5px; }
                                         }
                                         VerticalLayout {
                                             alignment: center;
                                             ComboBox {
-                                                width: 216px;
+                                                width: 222px;
                                                 height: 32px;
                                                 model: ["Enter 提交 / Shift+Enter 换行", "Ctrl+Enter 提交 / Enter 换行"];
                                                 current-index <=> root.text-commit-index;
@@ -441,16 +444,16 @@ export component SettingsWindow inherits Window {
                                             horizontal-stretch: 1;
                                             alignment: center;
                                             spacing: 2px;
-                                            Text { text: "SimpleTeX 云端公式授权"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "未填时自动降级使用本地离线公式识别插件"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                            Text { text: "SimpleTeX 公式识别"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                            Text { text: "留空时使用已安装的离线插件"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                         }
                                         VerticalLayout {
                                             alignment: center;
                                             LineEdit {
-                                                width: 204px;
+                                                width: 222px;
                                                 height: 32px;
                                                 text <=> root.simple-tex-token;
-                                                placeholder-text: "填入 Token（可选）…";
+                                                placeholder-text: "输入 Token（可选）";
                                                 input-type: password;
                                             }
                                         }
@@ -465,7 +468,7 @@ export component SettingsWindow inherits Window {
                                         VerticalLayout {
                                             spacing: 2px;
                                             Text { text: "自动保存目录"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                            Text { text: "设置后截图 / 长截图 / GIF / 贴图直接落盘；留空则按需询问"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                            Text { text: "指定目录后，截图、长截图、GIF 和贴图将直接保存到该目录"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                         }
                                         HorizontalLayout {
                                             spacing: 8px;
@@ -474,13 +477,15 @@ export component SettingsWindow inherits Window {
                                                 height: 32px;
                                                 text <=> root.custom-save-dir;
                                                 read-only: true;
-                                                placeholder-text: "默认：系统图片目录（保存时询问）…";
+                                                placeholder-text: "每次保存时选择位置";
                                             }
                                             VerticalLayout {
                                                 alignment: center;
                                                 MButton {
                                                     label: "浏览…";
-                                                    width: 72px;
+                                                    icon: @image-url("../resources/icons/ui/ui_folder.svg");
+                                                    has-icon: true;
+                                                    width: 86px;
                                                     height: 32px;
                                                     clicked => { root.browse-save-dir(); }
                                                 }
@@ -497,7 +502,7 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                         MSwitchRow {
-                                            title: "自动记忆上次保存位置";
+                                            title: root.custom-save-dir == "" ? "记住上次保存位置" : "记住上次保存位置（清除自动保存目录后可用）";
                                             compact: true;
                                             checked <=> root.remember-last-dir;
                                             enabled: root.custom-save-dir == "";
@@ -507,19 +512,30 @@ export component SettingsWindow inherits Window {
                             }
                         }
 
-                        // Group 3: 网络与更新
+                    }
+                }
+
+                // Network and updates use a separate page so validation can jump to the proxy fields.
+                if root.active-tab == 3: ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 16px;
+                        alignment: start;
+
                         VerticalLayout {
                             spacing: 6px;
-                            MSectionHeader { label: "网络与更新"; }
+                            MSectionHeader { label: "网络代理"; }
                             MCard {
                                 VerticalLayout {
                                     padding-left: 16px;
                                     padding-right: 16px;
                                     padding-top: 4px;
                                     padding-bottom: 4px;
-                                    spacing: 0px;
-
-                                    // Proxy
                                     VerticalLayout {
                                         padding-top: 11px;
                                         padding-bottom: 11px;
@@ -530,8 +546,8 @@ export component SettingsWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 alignment: center;
                                                 spacing: 2px;
-                                                Text { text: "网络代理"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: "覆盖插件安装、版本更新与公式云端识别通道"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                                Text { text: "连接方式"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                                Text { text: "用于插件下载、检查更新和在线公式识别"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                             }
                                             VerticalLayout {
                                                 alignment: center;
@@ -567,7 +583,7 @@ export component SettingsWindow inherits Window {
                                                         horizontal-stretch: 1;
                                                         height: 30px;
                                                         text <=> root.proxy-host;
-                                                        placeholder-text: "主机或 IP (如 127.0.0.1)…";
+                                                        placeholder-text: "主机、IP 或代理链接";
                                                         edited(t) => { root.proxy-host-edited(t); }
                                                     }
                                                     Text { text: ":"; color: Theme.text; font-weight: 600; vertical-alignment: center; }
@@ -575,7 +591,8 @@ export component SettingsWindow inherits Window {
                                                         width: 82px;
                                                         height: 30px;
                                                         text <=> root.proxy-port;
-                                                        placeholder-text: "7890";
+                                                        input-type: number;
+                                                        placeholder-text: "端口";
                                                     }
                                                 }
                                                 HorizontalLayout {
@@ -588,21 +605,8 @@ export component SettingsWindow inherits Window {
                                                         enabled: root.proxy-test-state != 1;
                                                         clicked => { root.test-proxy(); }
                                                     }
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        MStatusPill {
-                                                            label: root.proxy-test-state == 2 ? "连接正常"
-                                                                : root.proxy-test-state == 3 ? "连接失败"
-                                                                : root.proxy-test-state == 1 ? "测试中"
-                                                                : "未测试";
-                                                            tone: root.proxy-test-state == 2 ? 2
-                                                                : root.proxy-test-state == 3 ? 4
-                                                                : root.proxy-test-state == 1 ? 1
-                                                                : 0;
-                                                        }
-                                                    }
                                                     Text {
-                                                        text: root.proxy-test-msg;
+                                                        text: root.proxy-test-state == 0 ? "支持粘贴代理链接，自动填写协议和端口" : root.proxy-test-msg;
                                                         font-size: 11.5px;
                                                         vertical-alignment: center;
                                                         horizontal-stretch: 1;
@@ -616,10 +620,19 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    MInsetDivider { inset-left: 0px; }
-
-                                    // Multi-threaded download
+                        VerticalLayout {
+                            spacing: 6px;
+                            MSectionHeader { label: "下载"; }
+                            MCard {
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
                                     VerticalLayout {
                                         padding-top: 11px;
                                         padding-bottom: 6px;
@@ -630,8 +643,8 @@ export component SettingsWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 alignment: center;
                                                 spacing: 2px;
-                                                Text { text: "下载并发线程"; color: Theme.text; font-size: 13px; font-weight: 600; }
-                                                Text { text: "分片并发加速插件与更新包下载，支持断点续传"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                                Text { text: "并发下载线程数"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                                Text { text: "适用于插件和更新包下载"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                             }
                                             VerticalLayout {
                                                 alignment: center;
@@ -643,17 +656,26 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
                                         }
+                                        MInsetDivider { inset-left: 0px; }
                                         MSwitchRow {
-                                            title: "网络变化自动重连";
-                                            desc: "检测网络切换、代理变更或连接中断时自动断点续传";
-                                            compact: true;
+                                            title: "网络变化时自动重连";
+                                            desc: "切换网络、修改代理或连接中断后继续下载";
                                             checked <=> root.download-auto-reconnect;
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    MInsetDivider { inset-left: 0px; }
-
-                                    // Software update
+                        VerticalLayout {
+                            spacing: 6px;
+                            MSectionHeader { label: "软件更新"; }
+                            MCard {
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
                                     VerticalLayout {
                                         padding-top: 11px;
                                         padding-bottom: 6px;
@@ -668,7 +690,7 @@ export component SettingsWindow inherits Window {
                                                     spacing: 8px;
                                                     alignment: start;
                                                     Text {
-                                                        text: "软件版本与更新";
+                                                        text: "当前版本";
                                                         color: Theme.text;
                                                         font-size: 13px;
                                                         font-weight: 600;
@@ -678,16 +700,12 @@ export component SettingsWindow inherits Window {
                                                         label: "v" + root.app-version;
                                                         tone: 0;
                                                     }
-                                                    if root.update-check-state == 3 && root.pending-remote-version != "": MStatusPill {
-                                                        label: "发现 v" + root.pending-remote-version;
-                                                        tone: 1;
-                                                    }
                                                     if root.update-check-state == 2: MStatusPill {
                                                         label: "已是最新";
                                                         tone: 2;
                                                     }
                                                 }
-                                                Text { text: "检查 GitHub 最新版本；下载完成后重启即可升级"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
+                                                Text { text: "从 GitHub 检查新版本"; color: Theme.text-sub; font-size: 11.5px; wrap: word-wrap; }
                                             }
                                             VerticalLayout {
                                                 alignment: center;
@@ -722,9 +740,10 @@ export component SettingsWindow inherits Window {
                                                 : (root.update-check-state == 1 || root.update-check-state == 3) ? Theme.primary-soft-text
                                                 : Theme.text-meta;
                                         }
+                                        MInsetDivider { inset-left: 0px; }
                                         MSwitchRow {
-                                            title: "启动时自动静默检查新版本";
-                                            compact: true;
+                                            title: "启动时自动检查更新";
+                                            desc: "发现新版本时在托盘图标上显示提示";
                                             checked <=> root.auto-check-update;
                                         }
                                     }
@@ -739,53 +758,22 @@ export component SettingsWindow inherits Window {
                     vertical-stretch: 1;
                     spacing: 0px;
 
-                    if root.recording-id != "": HorizontalLayout {
+                    HorizontalLayout {
                         padding-left: 20px;
                         padding-right: 20px;
-                        padding-top: 12px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            background: Theme.primary-soft;
-                            border-width: 1px;
-                            border-color: Theme.primary;
-                            border-radius: 10px;
-                            min-height: 36px;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Image {
-                                        width: 14px;
-                                        height: 14px;
-                                        source: @image-url("../resources/icons/ui/ui_keyboard.svg");
-                                        colorize: Theme.primary-soft-text;
-                                        image-fit: contain;
-                                    }
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: "正在录制快捷键：按下新按键组合，Esc 取消";
-                                    color: Theme.primary-soft-text;
-                                    font-size: 12px;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    MButton {
-                                        label: "取消录制";
-                                        width: 78px;
-                                        height: 28px;
-                                        clicked => { root.recording-id = ""; }
-                                    }
-                                }
+                        padding-top: 14px;
+                        padding-bottom: 4px;
+                        MSegmentedTabs {
+                            labels: ["全部", "全局", "截图操作", "标注工具", "贴图窗口"];
+                            current-index <=> root.hotkey-group;
+                            selected(_) => {
+                                root.recording-id = "";
+                                hotkeys-scroll.content-y = 0px;
                             }
                         }
                     }
 
-                    ScrollView {
+                    hotkeys-scroll := ScrollView {
                         vertical-stretch: 1;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         VerticalLayout {
@@ -793,118 +781,35 @@ export component SettingsWindow inherits Window {
                             padding-right: 20px;
                             padding-top: 12px;
                             padding-bottom: 14px;
-                            spacing: 12px;
+                            spacing: 0px;
+                            alignment: start;
 
-                            VerticalLayout {
-                                spacing: 6px;
-                                MSectionHeader {
-                                    label: "全局热键（后台随时响应）";
-                                    icon: @image-url("../resources/icons/ui/ui_globe.svg");
-                                    has-icon: true;
-                                }
-                                MCard {
-                                    VerticalLayout {
-                                        padding-left: 16px;
-                                        padding-right: 16px;
-                                        padding-top: 2px;
-                                        padding-bottom: 2px;
-                                        spacing: 0px;
-                                        for hk[i] in root.global-hotkeys: VerticalLayout {
-                                            if i > 0: MInsetDivider { inset-left: 0px; }
-                                            MHotkeyRow {
-                                                title: hk.title;
-                                                desc: hk.desc;
-                                                value: hk.value;
-                                                is-recording: root.recording-id == hk.id;
-                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                clear-clicked => { root.hotkey-clear(hk.id); }
-                                            }
-                                        }
+                            for group[index] in root.hotkey-groups: VerticalLayout {
+                                if root.hotkey-group == 0 || root.hotkey-group == index + 1: VerticalLayout {
+                                    spacing: 6px;
+                                    padding-bottom: 14px;
+                                    MSectionHeader {
+                                        label: group.label;
+                                        icon: group.icon;
+                                        has-icon: true;
                                     }
-                                }
-                            }
-
-                            VerticalLayout {
-                                spacing: 6px;
-                                MSectionHeader {
-                                    label: "截图操作（选区建立时生效）";
-                                    icon: @image-url("../resources/icons/ui/ui_snip.svg");
-                                    has-icon: true;
-                                }
-                                MCard {
-                                    VerticalLayout {
-                                        padding-left: 16px;
-                                        padding-right: 16px;
-                                        padding-top: 2px;
-                                        padding-bottom: 2px;
-                                        spacing: 0px;
-                                        for hk[i] in root.snip-hotkeys: VerticalLayout {
-                                            if i > 0: MInsetDivider { inset-left: 0px; }
-                                            MHotkeyRow {
-                                                title: hk.title;
-                                                desc: hk.desc;
-                                                value: hk.value;
-                                                is-recording: root.recording-id == hk.id;
-                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                clear-clicked => { root.hotkey-clear(hk.id); }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            VerticalLayout {
-                                spacing: 6px;
-                                MSectionHeader {
-                                    label: "标注工具（单键快速切换）";
-                                    icon: @image-url("../resources/icons/toolbar/tool_pencil.svg");
-                                    has-icon: true;
-                                }
-                                MCard {
-                                    VerticalLayout {
-                                        padding-left: 16px;
-                                        padding-right: 16px;
-                                        padding-top: 2px;
-                                        padding-bottom: 2px;
-                                        spacing: 0px;
-                                        for hk[i] in root.tool-hotkeys: VerticalLayout {
-                                            if i > 0: MInsetDivider { inset-left: 0px; }
-                                            MHotkeyRow {
-                                                title: hk.title;
-                                                desc: hk.desc;
-                                                value: hk.value;
-                                                is-recording: root.recording-id == hk.id;
-                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                clear-clicked => { root.hotkey-clear(hk.id); }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            VerticalLayout {
-                                spacing: 6px;
-                                MSectionHeader {
-                                    label: "贴图窗口（窗口聚焦时响应）";
-                                    icon: @image-url("../resources/icons/toolbar/tool_pin.svg");
-                                    has-icon: true;
-                                }
-                                MCard {
-                                    VerticalLayout {
-                                        padding-left: 16px;
-                                        padding-right: 16px;
-                                        padding-top: 2px;
-                                        padding-bottom: 2px;
-                                        spacing: 0px;
-                                        for hk[i] in root.pin-hotkeys: VerticalLayout {
-                                            if i > 0: MInsetDivider { inset-left: 0px; }
-                                            MHotkeyRow {
-                                                title: hk.title;
-                                                desc: hk.desc;
-                                                value: hk.value;
-                                                is-recording: root.recording-id == hk.id;
-                                                record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
-                                                clear-clicked => { root.hotkey-clear(hk.id); }
+                                    MCard {
+                                        VerticalLayout {
+                                            padding-left: 16px;
+                                            padding-right: 16px;
+                                            padding-top: 3px;
+                                            padding-bottom: 3px;
+                                            for hk[i] in group.items: VerticalLayout {
+                                                if i > 0: MInsetDivider { inset-left: 0px; }
+                                                MHotkeyRow {
+                                                    title: hk.title;
+                                                    desc: hk.desc;
+                                                    value: hk.value == "Return" ? "Enter" : hk.value;
+                                                    can-clear: hk.id != "global_snipping";
+                                                    is-recording: root.recording-id == hk.id;
+                                                    record-clicked => { root.recording-id = hk.id; key-scope.focus(); }
+                                                    clear-clicked => { root.recording-id = ""; root.hotkey-clear(hk.id); }
+                                                }
                                             }
                                         }
                                     }
@@ -954,14 +859,14 @@ export component SettingsWindow inherits Window {
                         if root.active-tab != 2: VerticalLayout {
                             alignment: center;
                             MButton {
-                                label: "恢复默认设置";
-                                width: 108px;
+                                label: "恢复全部默认值";
+                                width: 120px;
                                 height: 32px;
                                 clicked => { root.reset-defaults(); }
                             }
                         }
                         if root.active-tab == 2: Text {
-                            text: "插件变更即时生效；其他设置需点右侧保存";
+                            text: "安装和卸载插件即时生效";
                             color: Theme.text-meta;
                             font-size: 12px;
                             vertical-alignment: center;
@@ -970,7 +875,7 @@ export component SettingsWindow inherits Window {
                         VerticalLayout {
                             alignment: center;
                             MButton {
-                                label: root.active-tab == 2 ? "关闭" : "取消";
+                                label: root.active-tab == 2 && !root.reset-pending ? "关闭" : "取消";
                                 width: 76px;
                                 height: 32px;
                                 clicked => { root.cancel-clicked(); }
@@ -980,8 +885,11 @@ export component SettingsWindow inherits Window {
                             alignment: center;
                             MButton {
                                 label: "保存并应用";
+                                icon: @image-url("../resources/icons/ui/ui_check.svg");
+                                has-icon: true;
                                 primary: true;
-                                width: 104px;
+                                enabled: root.recording-id == "";
+                                width: 114px;
                                 height: 32px;
                                 clicked => { root.save-clicked(); }
                             }

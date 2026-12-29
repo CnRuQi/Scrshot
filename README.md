@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.5-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.6-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.5 安装包 **8.96 MB**、便携包 **10.51 MB**，解压目录仅 **22.78 MB**（单文件 `scrshot.exe`），常驻专用工作集低至 **0.88 MiB**。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.6 安装包 **9.00 MiB**、便携包 **10.59 MiB**，解压目录仅 **22.94 MiB**（单文件 `scrshot.exe`）。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -40,19 +40,19 @@
 - 🔍 **双引擎 OCR 与同图 0ms 秒切**：内置 Windows 原生 WinRT OCR 与可扩展 RapidOCR 深度离线引擎，同图结果缓存，切换引擎无需重复识别。
 - 🌐 **双轨神经机器翻译**：国内在线直连（免 Key、多通道容灾）+ 纯本地离线翻译（CTranslate2 int8 量化 + Argos 中英双向扩展包，或本地 Ollama 大模型 `Qwen` / `DeepSeek` 端点）。
 - ∑ **数学公式识别与转换**：专属 `∑` 按钮，支持导出 LaTeX 源码、块级 Markdown 与 **MathML（Microsoft Word 中 `Ctrl+V` 直粘原生可编辑公式）**，支持云端高速通道与本地 `RapidLaTeXOCR` 离线插件。
-- 🧩 **Apple HIG 风格设置与插件中心**：采用 macOS 系统设置式双栏侧边栏与内嵌分组卡片设计（WCAG AA 对比度校验、系统减弱动态/透明度自适应），在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 通用」内集成无阻塞自动更新与代理配置。
+- 🧩 **Apple HIG 风格设置与插件中心**：采用 macOS 系统设置式双栏侧边栏与内嵌分组卡片设计（WCAG AA 对比度校验、系统减弱动态/透明度自适应），在「设置 → 插件中心」内统一提供离线插件一键安装、本地 ZIP 导入与卸载，并在「设置 → 网络与更新」内集成无阻塞自动更新与代理配置。
 - 🌗 **深浅色主题与绿色便携**：自动跟随 Windows 深浅色主题（含系统原生标题栏）；配置与日志内聚程序目录 `config/scrshot.ini`、`logs/scrshot.log`，支持自定义保存目录、自动保存与可点击定位提示条。
 
 ---
 
 ## 📥 下载与安装
 
-请前往 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 获取最新 **v2.1.5** 发行包：
+以下为 **v2.1.6** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.5-windows-x64.exe`** | 8.96 MB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.5-windows-x64.zip`** | 10.51 MB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.6-windows-x64.exe`** | 9.00 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.6-windows-x64.zip`** | 10.59 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -60,7 +60,7 @@
 
 1. 下载并安装/解压后运行 `scrshot.exe`，程序会驻留系统托盘；
 2. 按下 `F1` 开始区域截图，按下 `F2` 一键全屏截图，按下 `F3` 将选区或剪贴板图像贴图到桌面；
-3. 右键系统托盘图标可打开「设置」，在 **通用 / 快捷键 / 插件中心** 三个标签页中完成全部配置。
+3. 右键系统托盘图标打开「设置」，在 **通用 / 快捷键 / 插件中心 / 网络与更新** 中完成配置。点击「恢复全部默认值」后可预览，选择「保存并应用」后生效。
 
 > 主程序开箱自带 Windows 原生 OCR、在线翻译与基础 GIF 录制能力；如需高精度离线 AI 模型，请参阅下方「离线插件模型库」。
 
@@ -201,8 +201,8 @@ Scrshot/
 
 ### 6. 网络代理与软件更新
 
-- **全局代理**：在 **「设置 → 常规设置」** 支持 **跟随系统代理 / 自定义代理（HTTP、SOCKS5，可粘贴 URL 自动解析）/ 直连**，并提供「测试连接」延迟探针，统一接管插件下载、检查更新与公式云端识别。
-- **自动更新**：在 **「设置 → 常规设置 → 软件版本与更新」** 内联检查最新版本（优先防缓存重定向解析，规避 GitHub API 匿名限流），后台发现新版本时仅在托盘图标显示小红点与提示文字，绝不弹窗打扰；支持在保护目录（如 Program Files）下按需触发 UAC 提权替换，并保护 `plugins` / `config` / `logs` 目录。
+- **全局代理**：在 **「设置 → 网络与更新 → 网络代理」** 支持 **跟随系统代理 / 自定义代理（HTTP、SOCKS5，可粘贴 URL 自动解析）/ 直连**，并提供「测试连接」延迟探针，统一接管插件下载、检查更新与公式云端识别。
+- **自动更新**：在 **「设置 → 网络与更新 → 软件更新」** 内联检查最新版本（优先防缓存重定向解析，规避 GitHub API 匿名限流），后台发现新版本时仅在托盘图标显示小红点与提示文字，绝不弹窗打扰；支持在保护目录（如 Program Files）下按需触发 UAC 提权替换，并保护 `plugins` / `config` / `logs` 目录。
 
 ---
 
@@ -264,6 +264,13 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.6 (2026-12-29)
+
+- 设置新增外观预览和独立的「网络与更新」页。恢复默认值后可预览，保存后生效。
+- 快捷键可按场景筛选。截图工具栏显示当前快捷键，复制失败时保留选区和标注，方便重试。
+- OCR译文可折叠，编辑原文时同步字数和行数。OCR与公式复制按钮按实际写入结果显示反馈。
+- 首次打开插件中心时才扫描插件。减少选区内的重复重绘，识别与重试复用同一份截图数据。
 
 ### v2.1.5 (2026-12-28)
 - **Apple HIG 风格语义色板与 WCAG AA 对比度校验**（`src/core/theme.rs`、`ui/theme.slint`）：统一浅色/深色 3 层语义 Token（新增 `sidebar`、`toolbar`、`segment-selected`、`switch-off`、`button-border`、`scrim` 及语义文字与按压色），修复白字配红底及悬浮栏图标低对比度问题；新增 `test_palettes_meet_wcag_aa_contrast` 单测强制锁定正文 `>= 4.5:1`、交互描边 `>= 3.0:1`。

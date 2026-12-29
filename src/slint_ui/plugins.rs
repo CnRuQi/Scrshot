@@ -64,7 +64,7 @@ pub(crate) fn attach_plugins_tab(
     instance_name: &str,
     cfg_provider: Rc<dyn Fn() -> AppConfig>,
 ) -> Arc<dyn Fn() + Send + Sync> {
-    let state: Arc<Mutex<Vec<PluginInfo>>> = Arc::new(Mutex::new(default_catalog()));
+    let state: Arc<Mutex<Vec<PluginInfo>>> = Arc::default();
     let cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
     let cancel_all = {
         let cn = cancels.clone();
@@ -76,19 +76,16 @@ pub(crate) fn attach_plugins_tab(
     };
 
     {
-        let g = state.lock().unwrap_or_else(|e| e.into_inner());
-        let q = win.get_plugin_search_text().to_string();
-        let cat = win.get_plugin_selected_category().to_string();
-        win.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
-    }
-
-    {
         let weak = win.as_weak();
         let st = state.clone();
         win.on_plugin_filter_changed(move |q, cat| {
             if let Some(w) = weak.upgrade() {
-                let g = st.lock().unwrap_or_else(|e| e.into_inner());
-                let rows = build_rows(&g, &q, &cat);
+                let mut catalog = st.lock().unwrap_or_else(|e| e.into_inner());
+                // The first visit is the only one that needs to scan the plugin directories.
+                if catalog.is_empty() {
+                    *catalog = default_catalog();
+                }
+                let rows = build_rows(&catalog, &q, &cat);
                 w.set_plugins(ModelRc::from(Rc::new(VecModel::from(rows))));
             }
         });

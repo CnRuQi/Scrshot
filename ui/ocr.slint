@@ -1,5 +1,5 @@
 import { ComboBox, TextEdit } from "std-widgets.slint";
-import { Theme, MCard, MButton, MStatusPill, MSectionHeader, MSegmentedTabs } from "theme.slint";
+import { Theme, MCard, MButton, MIconBadge, MLinkButton, MStatusPill, MSectionHeader, MSegmentedTabs } from "theme.slint";
 
 export struct OcrBox {
     x: float,
@@ -42,6 +42,7 @@ export component OcrWindow inherits Window {
     in-out property <string> trans-error: "";
     in-out property <string> translated-text: "";
     in property <string> trans-elapsed: "";
+    property <bool> translation-open: false;
 
     in property <string> stats-text: "字数: 0  |  行数: 0";
     in property <string> fund-label: "";
@@ -50,6 +51,7 @@ export component OcrWindow inherits Window {
 
     callback engine-changed(int);
     callback format-changed(bool, bool);
+    callback original-edited(string);
     callback retry-ocr-clicked();
     callback ocr-error-action-clicked();
     callback trans-mode-changed(int);
@@ -59,6 +61,13 @@ export component OcrWindow inherits Window {
     callback fund-clicked();
     callback open-plugins-clicked();
     callback close-clicked();
+
+    function translate() {
+        if !root.is-ocr-loading && root.recognized-text != "" {
+            root.translation-open = true;
+            root.translate-clicked();
+        }
+    }
 
     forward-focus: key-scope;
     key-scope := FocusScope {
@@ -71,19 +80,31 @@ export component OcrWindow inherits Window {
         }
 
         VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
             padding: 0px;
             spacing: 0px;
 
             // Unified macOS top toolbar (prevents column header overflow at 840px min-width)
             Rectangle {
-                height: 48px;
+                height: 52px;
                 background: Theme.toolbar;
 
                 HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
-                    spacing: 8px;
+                    spacing: 10px;
 
+                    VerticalLayout {
+                        alignment: center;
+                        MIconBadge {
+                            icon: @image-url("../resources/icons/toolbar/tool_ocr.svg");
+                            size: 28px;
+                            icon-size: 16px;
+                        }
+                    }
                     Text {
                         text: "文字识别";
                         color: Theme.text;
@@ -108,11 +129,16 @@ export component OcrWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
+                        Rectangle { width: 1px; height: 22px; background: Theme.divider; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
                         MButton {
                             label: "识别框";
-                            width: 68px;
-                            height: 28px;
-                            checked: root.show-boxes;
+                            width: 72px;
+                            height: 30px;
+                            enabled: root.boxes.length > 0;
+                            checked: root.show-boxes && root.boxes.length > 0;
                             clicked => { root.show-boxes = !root.show-boxes; }
                         }
                     }
@@ -120,8 +146,8 @@ export component OcrWindow inherits Window {
                         alignment: center;
                         MButton {
                             label: "合并段落";
-                            width: 76px;
-                            height: 28px;
+                            width: 80px;
+                            height: 30px;
                             checked: root.merge-paragraphs;
                             clicked => {
                                 root.merge-paragraphs = !root.merge-paragraphs;
@@ -132,9 +158,9 @@ export component OcrWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         MButton {
-                            label: "清除空格";
-                            width: 76px;
-                            height: 28px;
+                            label: "去除中文空格";
+                            width: 104px;
+                            height: 30px;
                             checked: root.remove-spaces;
                             clicked => {
                                 root.remove-spaces = !root.remove-spaces;
@@ -157,12 +183,29 @@ export component OcrWindow inherits Window {
 
                 // Left: Original image + bounding boxes
                 VerticalLayout {
-                    horizontal-stretch: 0.92;
-                    spacing: 6px;
-                    MSectionHeader { label: "选区原图"; }
+                    width: root.width * 0.41;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        height: 20px;
+                        MSectionHeader { label: "选区原图"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        if root.preview-image.width > 0: Text {
+                            text: root.preview-image.width + " × " + root.preview-image.height + " px";
+                            color: Theme.text-meta;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                        }
+                    }
                     MCard {
                         vertical-stretch: 1;
                         clip: true;
+                        if root.preview-image.width == 0: Text {
+                            text: "暂无选区图像";
+                            color: Theme.text-meta;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                         Image {
                             width: parent.width - 16px;
                             height: parent.height - 16px;
@@ -194,51 +237,32 @@ export component OcrWindow inherits Window {
                     horizontal-stretch: 1.08;
                     spacing: 8px;
 
-                    MSectionHeader { label: "提取文字"; }
+                    MSectionHeader { label: "提取文字"; height: 20px; }
 
                     if root.ocr-error != "": Rectangle {
                         background: Theme.danger-soft;
                         border-width: 1px;
                         border-color: Theme.danger;
                         border-radius: 10px;
-                        min-height: 36px;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 8px;
-                            padding-top: 5px;
-                            padding-bottom: 5px;
+                        VerticalLayout {
+                            padding: 10px;
                             spacing: 8px;
-                            VerticalLayout {
-                                alignment: center;
-                                Image {
-                                    width: 14px;
-                                    height: 14px;
-                                    source: @image-url("../resources/icons/ui/ui_info.svg");
-                                    colorize: Theme.danger-text;
-                                    image-fit: contain;
-                                }
-                            }
                             Text {
-                                horizontal-stretch: 1;
                                 text: root.ocr-error;
                                 color: Theme.danger-text;
                                 font-size: 12px;
-                                font-weight: 600;
-                                vertical-alignment: center;
                                 wrap: word-wrap;
                             }
-                            if root.ocr-error-action-label != "": VerticalLayout {
-                                alignment: center;
-                                MButton {
+                            if root.preview-image.width > 0: HorizontalLayout {
+                                alignment: end;
+                                spacing: 8px;
+                                if root.ocr-error-action-label != "": MButton {
                                     label: root.ocr-error-action-label;
                                     tinted: true;
-                                    width: 104px;
+                                    width: 122px;
                                     height: 28px;
                                     clicked => { root.ocr-error-action-clicked(); }
                                 }
-                            }
-                            VerticalLayout {
-                                alignment: center;
                                 MButton {
                                     label: "重试";
                                     width: 58px;
@@ -249,7 +273,7 @@ export component OcrWindow inherits Window {
                         }
                     }
 
-                    if !root.is-ocr-loading && root.ocr-error == "" && root.recognized-text == "": Rectangle {
+                    if root.preview-image.width > 0 && !root.is-ocr-loading && root.ocr-error == "" && root.recognized-text == "": Rectangle {
                         background: Theme.surface-track;
                         border-width: 1px;
                         border-color: Theme.card-border;
@@ -287,12 +311,15 @@ export component OcrWindow inherits Window {
                             x: 4px;
                             y: 4px;
                             text <=> root.recognized-text;
-                            font-size: 13px;
+                            read-only: root.is-ocr-loading;
+                            edited(t) => { root.original-edited(t); }
+                            placeholder-text: "可在此输入或修改原文";
+                            font-size: 14px;
                         }
                     }
 
                     MCard {
-                        height: 238px;
+                        height: root.translation-open ? Math.clamp(root.height * 0.38, 218px, 360px) : 92px;
                         clip: true;
                         VerticalLayout {
                             padding: 12px;
@@ -328,11 +355,13 @@ export component OcrWindow inherits Window {
                                         current-index <=> root.trans-mode-index;
                                         selected(idx) => {
                                             root.trans-mode-changed(idx);
-                                            if !root.is-translating {
-                                                root.translate-clicked();
-                                            }
+                                            root.translate();
                                         }
                                     }
+                                }
+                                MLinkButton {
+                                    label: root.translation-open ? "收起译文" : "展开译文";
+                                    clicked => { root.translation-open = !root.translation-open; }
                                 }
                             }
 
@@ -344,11 +373,7 @@ export component OcrWindow inherits Window {
                                     height: 30px;
                                     model: root.lang-pair-names;
                                     current-index <=> root.lang-pair-index;
-                                    selected => {
-                                        if !root.is-translating {
-                                            root.translate-clicked();
-                                        }
-                                    }
+                                    selected => { root.translate(); }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -356,14 +381,14 @@ export component OcrWindow inherits Window {
                                         label: root.is-translating ? "翻译中…" : "翻译";
                                         tinted: true;
                                         enabled: !root.is-translating && !root.is-ocr-loading && root.recognized-text != "";
-                                        width: 72px;
+                                        width: 82px;
                                         height: 30px;
-                                        clicked => { root.translate-clicked(); }
+                                        clicked => { root.translate(); }
                                     }
                                 }
                             }
 
-                            if root.trans-error != "": Rectangle {
+                            if root.translation-open && root.trans-error != "": Rectangle {
                                 background: Theme.danger-soft;
                                 border-radius: 8px;
                                 min-height: 28px;
@@ -382,14 +407,16 @@ export component OcrWindow inherits Window {
                                     }
                                 }
                             }
-                            TextEdit {
+                            if root.translation-open: TextEdit {
                                 vertical-stretch: 1;
                                 text <=> root.translated-text;
-                                font-size: 13px;
+                                placeholder-text: root.is-translating ? "正在翻译…" : "选择语言并点击翻译";
+                                font-size: 14px;
                             }
-                            HorizontalLayout {
+                            if root.translation-open: HorizontalLayout {
                                 Text {
                                     text: root.is-translating ? "正在翻译…" : root.trans-elapsed;
+                                    overflow: elide;
                                     color: root.is-translating ? Theme.primary-soft-text : Theme.text-meta;
                                     font-size: 11px;
                                     vertical-alignment: center;
@@ -397,7 +424,9 @@ export component OcrWindow inherits Window {
                                 Rectangle { horizontal-stretch: 1; }
                                 MButton {
                                     label: root.copy-trans-label;
-                                    width: 84px;
+                                    icon: @image-url("../resources/icons/ui/ui_copy.svg");
+                                    has-icon: true;
+                                    width: 96px;
                                     height: 28px;
                                     enabled: root.translated-text != "";
                                     clicked => { root.copy-trans-clicked(root.translated-text); }

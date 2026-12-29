@@ -14,7 +14,7 @@ use crate::core::translation::{
     translate_offline, translate_online,
 };
 use crate::slint_ui::{
-    arg_value, cli_theme_override, open_url_in_browser, rgba_to_slint_image, run_window,
+    arg_value, cli_theme_override, copy_handler, open_url_in_browser, rgba_to_slint_image, run_window,
     TempFileGuard,
 };
 use crate::{OcrBox, OcrWindow, Theme};
@@ -49,11 +49,23 @@ fn apply_trans_badge(w: &OcrWindow, mode_idx: i32, offline_ready: bool) {
     }
 }
 
+fn source_changed(w: &OcrWindow, text: &str) {
+    let chars = text.chars().filter(|c| !c.is_whitespace()).count();
+    let lines = if chars == 0 { 0 } else { text.lines().count() };
+    w.set_stats_text(format!("字数: {chars}  |  行数: {lines}").into());
+
+    // Keep an editable translation intact, but retire any pending result for the old source.
+    w.set_is_translating(false);
+    w.set_trans_error("".into());
+    let hint = if w.get_translated_text().is_empty() { "" } else { "原文已更新，请重新翻译" };
+    w.set_trans_elapsed(hint.into());
+}
+
 fn apply_ocr_result(
     w: &OcrWindow,
     res: &OcrResult,
     used_engine: &str,
-    raw_slot: &Arc<Mutex<String>>,
+    raw_slot: &Arc<Mutex<SharedString>>,
     fund_slot: &Arc<Mutex<String>>,
 ) {
     w.set_is_ocr_loading(false);
@@ -75,12 +87,10 @@ fn apply_ocr_result(
     if res.success {
         w.set_ocr_error("".into());
         w.set_ocr_error_action_label("".into());
-        *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = res.full_text.clone();
+        *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = res.full_text.as_str().into();
         let formatted = format_ocr_text(&res.full_text, w.get_merge_paragraphs(), w.get_remove_spaces());
-        w.set_recognized_text(formatted.clone().into());
-        let chars = formatted.chars().filter(|c| !c.is_whitespace()).count();
-        let lines = if formatted.trim().is_empty() { 0 } else { formatted.lines().count() };
-        w.set_stats_text(format!("字数: {chars}  |  行数: {lines}").into());
+        w.set_recognized_text(formatted.as_str().into());
+        source_changed(w, &formatted);
         let sniff = sniff_fund(&formatted);
         if sniff.matched && !sniff.code.is_empty() {
             *fund_slot.lock().unwrap_or_else(|e| e.into_inner()) = sniff.code.clone();
@@ -94,7 +104,7 @@ fn apply_ocr_result(
             w.set_fund_label("".into());
         }
     } else {
-        *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
+        *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = SharedString::default();
         w.set_recognized_text("".into());
         w.set_ocr_error(format!("识别失败：{}", res.error_message).into());
         let rapid_now = is_rapidocr_ready();
@@ -106,7 +116,7 @@ fn apply_ocr_result(
             ""
         };
         w.set_ocr_error_action_label(action_lbl.into());
-        w.set_stats_text("字数: 0  |  行数: 0".into());
+        source_changed(w, "");
         w.set_fund_label("".into());
     }
 }
@@ -151,7 +161,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let loaded_img = image_path.as_ref().and_then(|p| load_image_to_bgra(p).ok());
     img_guard.cleanup_now();
 
-    let img_data = Arc::new(loaded_img);
+    let img_data = loaded_img.map(|(pixels, w, h)| (Arc::new(pixels), w, h));
     if let Some((bgra, w, h)) = img_data.as_ref() {
         let rgba = bgra_to_rgba(bgra);
         win.set_preview_image(rgba_to_slint_image(&rgba, *w, *h));
@@ -191,7 +201,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     }
 
     let cache: Arc<Mutex<HashMap<String, OcrResult>>> = Arc::new(Mutex::new(HashMap::new()));
-    let current_raw: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let current_raw = Arc::new(Mutex::new(SharedString::default()));
     let fund_code: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     let req_seq = Arc::new(AtomicU64::new(0));
 
@@ -212,10 +222,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                     return;
                 }
             }
-            let Some((bgra, iw, ih)) = img_c.as_ref().clone() else {
+            let Some((bgra, iw, ih)) = img_c.clone() else {
                 if let Some(w) = w_weak.upgrade() {
                     w.set_is_ocr_loading(false);
-                    w.set_recognized_text("".into());
                     w.set_ocr_error("未能加载截图图像数据".into());
                     w.set_ocr_error_action_label("".into());
                 }
@@ -226,6 +235,8 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 w.set_ocr_error("".into());
                 w.set_ocr_error_action_label("".into());
                 w.set_recognized_text("正在识别文字中…".into());
+                w.set_fund_label("".into());
+                source_changed(&w, "");
             }
             let cache_t = cache_c.clone();
             let raw_t = raw_c.clone();
@@ -280,8 +291,10 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         launch_ocr(win.as_weak(), init_eng.to_string(), false, true);
     } else if smoke_test {
         win.set_is_ocr_loading(false);
-        win.set_recognized_text(format!("Scrshot v{} OCR 烟雾测试", crate::core::config::APP_VERSION).into());
-        win.set_stats_text("字数: 19  |  行数: 1".into());
+        let text: SharedString = format!("Scrshot v{} OCR 烟雾测试", crate::core::config::APP_VERSION).into();
+        *current_raw.lock().unwrap_or_else(|e| e.into_inner()) = text.clone();
+        source_changed(&win, &text);
+        win.set_recognized_text(text);
     } else {
         win.set_is_ocr_loading(false);
         win.set_recognized_text("".into());
@@ -377,17 +390,26 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     {
         let weak = win.as_weak();
         let raw_c = current_raw.clone();
+        win.on_original_edited(move |text| {
+            let Some(w) = weak.upgrade() else { return };
+            source_changed(&w, &text);
+            // Subsequent formatting should use the edited text, not the initial OCR result.
+            *raw_c.lock().unwrap_or_else(|e| e.into_inner()) = text;
+        });
+    }
+
+    {
+        let weak = win.as_weak();
         win.on_format_changed(move |merge, strip| {
-            let raw = raw_c.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            if raw.is_empty() {
+            let Some(w) = weak.upgrade() else { return };
+            let source = current_raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if w.get_is_ocr_loading() || source.is_empty() {
                 return;
             }
-            let fmt = format_ocr_text(&raw, merge, strip);
-            if let Some(w) = weak.upgrade() {
-                w.set_recognized_text(fmt.clone().into());
-                let chars = fmt.chars().filter(|c| !c.is_whitespace()).count();
-                let lines = if fmt.trim().is_empty() { 0 } else { fmt.lines().count() };
-                w.set_stats_text(format!("字数: {chars}  |  行数: {lines}").into());
+            let formatted = format_ocr_text(&source, merge, strip);
+            if formatted != w.get_recognized_text().as_str() {
+                source_changed(&w, &formatted);
+                w.set_recognized_text(formatted.into());
             }
         });
     }
@@ -427,11 +449,12 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     {
         let weak = win.as_weak();
+        let translation_seq = Arc::new(AtomicU64::new(0));
+        let mut active_pair = None;
         win.on_translate_clicked(move || {
             let Some(w) = weak.upgrade() else { return };
-            let src_text = w.get_recognized_text().to_string();
-            let trimmed = src_text.trim();
-            if trimmed.is_empty() || w.get_is_ocr_loading() {
+            let src_text = w.get_recognized_text();
+            if src_text.trim().is_empty() || w.get_is_ocr_loading() {
                 return;
             }
             let pairs_slice = language_pairs();
@@ -441,6 +464,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 return;
             };
             let mode_idx = w.get_trans_mode_index().max(0);
+            if w.get_is_translating() && active_pair == Some((mode_idx, pair_idx)) {
+                return;
+            }
+            active_pair = Some((mode_idx, pair_idx));
+            user_touched_trans_mode.store(true, Ordering::Release);
+            let seq = translation_seq.clone();
+            let request = seq.fetch_add(1, Ordering::SeqCst) + 1;
+            let previous_translation = w.get_translated_text();
             w.set_is_translating(true);
             w.set_trans_error("".into());
             let w_weak = weak.clone();
@@ -452,53 +483,45 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                     translate_online(&src_text, src_l, tgt_l, &cfg_now)
                 };
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = w_weak.upgrade() {
-                        w.set_is_translating(false);
-                        if res.success {
-                            w.set_trans_error("".into());
-                            w.set_translated_text(res.translated_text.into());
-                            w.set_trans_elapsed(format!("{} · {} ms", res.engine_name, res.elapsed_ms).into());
-                        } else {
-                            w.set_trans_error(format!("翻译失败：{}", res.error_message).into());
-                            w.set_trans_elapsed("".into());
-                        }
+                    let Some(w) = w_weak.upgrade() else { return };
+                    if seq.load(Ordering::SeqCst) != request || !w.get_is_translating() {
+                        return;
+                    }
+                    w.set_is_translating(false);
+                    if w.get_recognized_text() != src_text
+                        || w.get_trans_mode_index().max(0) != mode_idx
+                        || w.get_lang_pair_index().max(0) as usize != pair_idx
+                    {
+                        return;
+                    }
+                    if w.get_translated_text() != previous_translation {
+                        w.set_trans_elapsed("已保留手动编辑的译文".into());
+                        return;
+                    }
+                    if res.success {
+                        w.set_translated_text(res.translated_text.into());
+                        w.set_trans_elapsed(format!("{} · {} ms", res.engine_name, res.elapsed_ms).into());
+                    } else {
+                        w.set_trans_error(format!("翻译失败：{}", res.error_message).into());
+                        w.set_trans_elapsed("".into());
                     }
                 });
             });
         });
     }
 
-    {
-        let weak = win.as_weak();
-        win.on_copy_orig_clicked(move |txt| {
-            let _ = set_clipboard_text(txt.as_str());
-            if let Some(w) = weak.upgrade() {
-                w.set_copy_orig_label("已复制".into());
-                let w2 = weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
-                    if let Some(ww) = w2.upgrade() {
-                        ww.set_copy_orig_label("复制原文".into());
-                    }
-                });
-            }
-        });
-    }
-
-    {
-        let weak = win.as_weak();
-        win.on_copy_trans_clicked(move |txt| {
-            let _ = set_clipboard_text(txt.as_str());
-            if let Some(w) = weak.upgrade() {
-                w.set_copy_trans_label("已复制".into());
-                let w2 = weak.clone();
-                slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
-                    if let Some(ww) = w2.upgrade() {
-                        ww.set_copy_trans_label("复制译文".into());
-                    }
-                });
-            }
-        });
-    }
+    win.on_copy_orig_clicked(copy_handler(
+        &win,
+        win.get_copy_orig_label(),
+        OcrWindow::set_copy_orig_label,
+        set_clipboard_text,
+    ));
+    win.on_copy_trans_clicked(copy_handler(
+        &win,
+        win.get_copy_trans_label(),
+        OcrWindow::set_copy_trans_label,
+        set_clipboard_text,
+    ));
 
     {
         let fc = fund_code.clone();

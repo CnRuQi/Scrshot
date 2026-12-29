@@ -202,7 +202,7 @@ fn download_index_to_threads(idx: i32) -> u8 {
 }
 
 fn load_ui_from_cfg(win: &SettingsWindow, cfg: &AppConfig) {
-    win.set_auto_start(is_auto_start_enabled());
+    win.set_auto_start(cfg.auto_start);
     win.set_silent_start(cfg.silent_start);
     win.set_theme_index(match cfg.theme_mode {
         ThemeMode::Auto => 0,
@@ -440,7 +440,10 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok());
 
-    let cfg = AppConfig::load();
+    let cfg = AppConfig {
+        auto_start: is_auto_start_enabled(),
+        ..AppConfig::load()
+    };
     let dark = cli_theme_override(is_dark_mode(cfg.theme_mode));
     let Ok(win) = SettingsWindow::new() else {
         return 1;
@@ -448,9 +451,6 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
     sync_theme(&win, dark);
     win.set_app_version(APP_VERSION.into());
     load_ui_from_cfg(&win, &cfg);
-    if let Some(tab) = initial_tab.or_else(cli_tab_override) {
-        win.set_active_tab(tab.clamp(0, 2));
-    }
 
     let pending_update: Arc<Mutex<Option<UpdateInfo>>> = Arc::new(Mutex::new(None));
     let update_checking = Arc::new(AtomicBool::new(false));
@@ -479,6 +479,9 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             }),
         )
     };
+    if let Some(tab) = initial_tab.or_else(cli_tab_override) {
+        win.set_active_tab(tab.clamp(0, 3));
+    }
     let ipc_listener = if smoke_test {
         None
     } else {
@@ -550,12 +553,19 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                 return;
             }
             w.set_proxy_test_state(1);
-            w.set_proxy_test_msg("正在测试连接中 (github.com)…".into());
+            w.set_proxy_test_msg("正在连接 github.com…".into());
             let w_weak = weak.clone();
             std::thread::spawn(move || {
                 let (ok, _ms, msg) = test_connection_with_config(ptype, proto, &host, port, "https://github.com");
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ww) = w_weak.upgrade() {
+                        if ww.get_proxy_test_state() != 1
+                            || ww.get_proxy_host().trim() != host
+                            || ww.get_proxy_port().trim().parse::<u16>() != Ok(port)
+                            || ww.get_proxy_proto_index() != proto as i32
+                        {
+                            return;
+                        }
                         ww.set_proxy_test_state(if ok { 2 } else { 3 });
                         ww.set_proxy_test_msg(msg.into());
                     }
@@ -696,26 +706,17 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
     {
         let weak = win.as_weak();
         let hk_c = hk_state.clone();
-        let inst = instance_name.to_string();
         win.on_reset_defaults(move || {
-            let d = AppConfig {
-                auto_start: false,
-                silent_start: false,
-                ..AppConfig::default()
-            };
-            let _ = d.save();
-            set_silent_start_enabled(false);
-            let _ = set_auto_start_enabled(false);
-            *hk_c.lock().unwrap_or_else(|e| e.into_inner()) = d.hotkeys.clone();
-            if let Some(w) = weak.upgrade() {
-                load_ui_from_cfg(&w, &d);
-                let is_d = is_dark_mode(d.theme_mode);
-                sync_theme(&w, is_d);
-                apply_window_theme(&w, is_d);
-                w.set_error_banner("".into());
-                w.set_info_banner("已恢复为默认设置。".into());
-            }
-            notify_daemon(&inst, WM_IPC_CONFIG_CHANGED);
+            let Some(w) = weak.upgrade() else { return };
+            let defaults = AppConfig::default();
+            load_ui_from_cfg(&w, &defaults);
+            *hk_c.lock().unwrap_or_else(|e| e.into_inner()) = defaults.hotkeys;
+            let dark = is_dark_mode(defaults.theme_mode);
+            sync_theme(&w, dark);
+            apply_window_theme(&w, dark);
+            w.set_recording_id("".into());
+            w.set_error_banner("".into());
+            w.set_reset_pending(true);
         });
     }
 
@@ -738,6 +739,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             let hk = hk_c.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if hk.global_snipping.trim().is_empty() {
                 w.set_active_tab(1);
+                w.set_hotkey_group(1);
                 w.set_error_banner("全局截屏快捷键不能为空，请录制有效的快捷键。".into());
                 return;
             }
@@ -749,6 +751,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                 || (!g_fs.is_empty() && !g_pin.is_empty() && g_fs.eq_ignore_ascii_case(g_pin))
             {
                 w.set_active_tab(1);
+                w.set_hotkey_group(1);
                 w.set_error_banner("全局截屏、全屏截图与桌面贴图快捷键不能重复，请调整后再保存。".into());
                 return;
             }
@@ -758,7 +761,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             let port_str = w.get_proxy_port().trim().to_string();
             let parsed_port = port_str.parse::<u16>().ok().filter(|&p| p >= 1);
             if ptype == ProxyType::Custom && (host.is_empty() || parsed_port.is_none()) {
-                w.set_active_tab(0);
+                w.set_active_tab(3);
                 w.set_error_banner("自定义代理需要填写有效的主机地址和端口 (1–65535)。".into());
                 return;
             }
@@ -766,7 +769,8 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             let want_auto = w.get_auto_start();
             let want_silent = w.get_silent_start();
 
-            let mut new_cfg = AppConfig::load();
+            // Only a confirmed reset also clears preferences edited outside this window.
+            let mut new_cfg = if w.get_reset_pending() { AppConfig::default() } else { AppConfig::load() };
             new_cfg.theme_mode = match w.get_theme_index().clamp(0, 2) {
                 1 => ThemeMode::Light,
                 2 => ThemeMode::Dark,

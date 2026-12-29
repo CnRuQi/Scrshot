@@ -22,7 +22,10 @@ export global Theme {
     out property <color> surface-track: dark ? #1A1A1E : #E8E8EE;
     out property <color> segment-selected: dark ? #3A3A42 : #FFFFFF;
     out property <color> switch-off: dark ? #3A3A42 : #D4D4DC;
-    out property <color> control: dark ? #2C2C32 : #F2F2F7;
+    // Slightly deeper than before so an idle MButton/switch-off chip reads as
+    // a distinct clickable surface against the toolbar/canvas behind it,
+    // instead of nearly matching it.
+    out property <color> control: dark ? #2C2C32 : #EDEDF3;
     out property <color> control-hover: dark ? #36363D : #E5E5EA;
     out property <color> control-pressed: dark ? #41414A : #D8D8DF;
     out property <color> control-border: dark ? #7A7A85 : #86868F;
@@ -66,6 +69,12 @@ export component MCard inherits Rectangle {
     border-color: Theme.card-border;
     border-width: 1px;
     border-radius: 12px;
+    // Subtle elevation so cards read as "raised" surfaces instead of blending
+    // flat into the canvas background (card vs. canvas color contrast alone
+    // is too low, especially in light mode, to register as a separate layer).
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 7px;
+    drop-shadow-color: Theme.dark ? #00000055 : #00000016;
 }
 
 export component MSectionHeader inherits HorizontalLayout {
@@ -119,7 +128,7 @@ export component MStatusPill inherits Rectangle {
     in property <bool> clickable: false;
     callback clicked();
 
-    height: root.clickable ? 24px : 22px;
+    height: root.clickable ? 28px : 22px;
     border-radius: self.height / 2;
     background: root.tone == 1 ? Theme.primary-soft
         : root.tone == 2 ? Theme.success-soft
@@ -212,6 +221,7 @@ export component MButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.accessible-name != "" ? root.accessible-name : root.label;
     accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
 
     property <color> fg: !root.enabled ? Theme.text-meta
         : root.primary ? #FFFFFF
@@ -231,8 +241,7 @@ export component MButton inherits Rectangle {
     background: !root.enabled ? Theme.control
         : root.primary ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
         : root.danger ? (ta.pressed ? Theme.danger-hover : (ta.has-hover ? Theme.danger : Theme.danger-soft))
-        : root.tinted ? (ta.pressed ? Theme.primary-soft-pressed : (ta.has-hover ? Theme.primary-soft-hover : Theme.primary-soft))
-        : root.checked ? (ta.pressed ? Theme.primary-soft-pressed : Theme.primary-soft)
+        : root.tinted || root.checked ? (ta.pressed ? Theme.primary-soft-pressed : (ta.has-hover ? Theme.primary-soft-hover : Theme.primary-soft))
         : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : Theme.control));
 
     animate background { duration: Theme.anim-fast; easing: ease-out; }
@@ -300,8 +309,9 @@ export component MLinkButton inherits Rectangle {
 
     accessible-role: button;
     accessible-label: root.accessible-name != "" ? root.accessible-name : root.label;
+    accessible-action-default => { root.clicked(); }
 
-    min-height: 24px;
+    min-height: 28px;
     border-radius: 6px;
     background: ta.pressed ? Theme.row-pressed : (ta.has-hover ? Theme.row-hover : transparent);
 
@@ -363,6 +373,12 @@ export component MSwitchRow inherits Rectangle {
     accessible-label: root.title;
     accessible-checked: root.checked;
     accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggle(); } }
+
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
 
     border-radius: 8px;
     background: !root.enabled ? transparent
@@ -376,8 +392,7 @@ export component MSwitchRow inherits Rectangle {
         enabled: root.enabled;
         key-pressed(ev) => {
             if ev.text == Key.Space || ev.text == Key.Return {
-                root.checked = !root.checked;
-                root.toggled(root.checked);
+                root.toggle();
                 return accept;
             }
             return reject;
@@ -452,10 +467,7 @@ export component MSwitchRow inherits Rectangle {
         ta := TouchArea {
             enabled: root.enabled;
             mouse-cursor: root.enabled ? pointer : default;
-            clicked => {
-                root.checked = !root.checked;
-                root.toggled(root.checked);
-            }
+            clicked => { root.toggle(); }
         }
     }
 
@@ -471,11 +483,63 @@ export component MSwitchRow inherits Rectangle {
     }
 }
 
+// Small, static samples of the settings window. System mode shows both palettes.
+component ThemePreview inherits Rectangle {
+    in property <int> mode;
+    in property <bool> selected;
+    in property <bool> hovered;
+
+    border-radius: 9px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.primary : root.hovered ? Theme.control-border : Theme.button-border;
+    background: root.selected ? Theme.primary-soft : Theme.card;
+
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: parent.width - 10px;
+        height: parent.height - 10px;
+        border-radius: 5px;
+        clip: true;
+        background: root.mode == 1 ? #D9E8FC : root.mode == 2 ? #24385A
+            : @linear-gradient(90deg, #D9E8FC 0%, #D9E8FC 50%, #24385A 50%, #24385A 100%);
+
+        Rectangle {
+            width: parent.width * 0.62;
+            height: 36px;
+            x: (parent.width - self.width) / 2;
+            y: 10px;
+            border-top-left-radius: 5px;
+            border-top-right-radius: 5px;
+            background: root.mode == 1 ? #FFFFFF : root.mode == 2 ? #222226
+                : @linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 50%, #222226 50%, #222226 100%);
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * 0.3;
+                height: parent.height;
+                border-top-left-radius: 5px;
+                background: root.mode == 2 ? #323239 : #ECECF0;
+                Rectangle { x: 4px; y: 8px; width: parent.width - 8px; height: 5px; border-radius: 2px; background: Theme.primary; }
+            }
+            for index in 3: Rectangle {
+                x: parent.width * 0.38;
+                y: (9 + index * 8) * 1px;
+                width: parent.width * (index == 2 ? 0.29 : 0.5);
+                height: 3px;
+                border-radius: 1.5px;
+                background: root.mode == 1 ? #C9C9D2 : #878792;
+            }
+        }
+    }
+}
+
 export component MSegmentedTabs inherits Rectangle {
     in property <[string]> labels: [];
     in-out property <int> current-index: 0;
     in property <length> item-min-width: 64px;
     in property <bool> compact: false;
+    in property <bool> theme-previews: false;
     callback selected(int);
 
     accessible-role: tab-list;
@@ -485,15 +549,15 @@ export component MSegmentedTabs inherits Rectangle {
     property <length> inner-w: max(0px, self.width - 4px);
     property <length> seg-w: self.inner-w / root.count;
 
-    height: root.compact ? 30px : 34px;
+    height: root.theme-previews ? 86px : (root.compact ? 30px : 34px);
     min-width: root.count * root.item-min-width + 4px;
     border-radius: 9px;
-    background: Theme.surface-track;
-    border-width: 1px;
+    background: root.theme-previews ? transparent : Theme.surface-track;
+    border-width: root.theme-previews ? 0px : 1px;
     border-color: Theme.card-border;
 
     // Elevated sliding active pill (concentric radius: 9 - 2 = 7)
-    Rectangle {
+    if !root.theme-previews: Rectangle {
         x: 2px + root.safe-index * root.seg-w;
         y: 2px;
         width: root.seg-w;
@@ -549,21 +613,35 @@ export component MSegmentedTabs inherits Rectangle {
             width: root.seg-w;
             height: parent.height - 4px;
             border-radius: 7px;
-            background: i != root.safe-index && seg-ta.has-hover ? Theme.row-hover : transparent;
+            background: !root.theme-previews && i != root.safe-index && seg-ta.has-hover ? Theme.row-hover : transparent;
 
             accessible-role: tab;
             accessible-label: lbl;
             accessible-item-index: i;
             accessible-item-selectable: true;
             accessible-item-selected: i == root.safe-index;
+            accessible-action-default => {
+                root.current-index = i;
+                root.selected(i);
+            }
+
+            if root.theme-previews: ThemePreview {
+                x: 4px;
+                y: 0px;
+                width: parent.width - 8px;
+                height: 56px;
+                mode: i;
+                selected: i == root.safe-index;
+                hovered: seg-ta.has-hover;
+            }
 
             Text {
                 x: 0px;
-                y: 0px;
+                y: root.theme-previews ? 60px : 0px;
                 width: parent.width;
-                height: parent.height;
+                height: parent.height - self.y;
                 text: lbl;
-                color: i == root.safe-index ? Theme.text : Theme.text-sub;
+                color: i == root.safe-index ? Theme.primary-soft-text : Theme.text-sub;
                 font-size: root.compact ? 12px : 12.5px;
                 font-weight: i == root.safe-index ? 600 : 500;
                 horizontal-alignment: center;
@@ -603,10 +681,11 @@ export component MSidebarItem inherits Rectangle {
     accessible-label: root.label;
     accessible-item-selectable: true;
     accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
 
-    height: 36px;
-    border-radius: 8px;
-    background: root.selected ? Theme.primary-soft
+    height: 40px;
+    border-radius: 9px;
+    background: root.selected ? (ta.pressed ? Theme.primary-pressed : Theme.primary)
         : ta.pressed ? Theme.row-pressed
         : ta.has-hover ? Theme.row-hover
         : transparent;
@@ -623,34 +702,26 @@ export component MSidebarItem inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            spacing: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 11px;
 
             VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    width: 22px;
-                    height: 22px;
-                    border-radius: 6px;
-                    background: root.selected ? Theme.primary : Theme.control;
-                    Image {
-                        width: 14px;
-                        height: 14px;
-                        x: 4px;
-                        y: 4px;
-                        source: root.icon;
-                        colorize: root.selected ? #FFFFFF : Theme.text-sub;
-                        image-fit: contain;
-                    }
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: root.icon;
+                    colorize: root.selected ? #FFFFFF : Theme.text-sub;
+                    image-fit: contain;
                 }
             }
 
             Text {
                 horizontal-stretch: 1;
                 text: root.label;
-                color: root.selected ? Theme.primary-soft-text : Theme.text;
-                font-size: 13px;
+                color: root.selected ? #FFFFFF : Theme.text;
+                font-size: 13.5px;
                 font-weight: root.selected ? 600 : 400;
                 vertical-alignment: center;
             }
@@ -661,7 +732,7 @@ export component MSidebarItem inherits Rectangle {
                     width: 7px;
                     height: 7px;
                     border-radius: 3.5px;
-                    background: Theme.primary;
+                    background: root.selected ? #FFFFFF : Theme.primary;
                 }
             }
         }
@@ -689,6 +760,7 @@ export component MHotkeyRow inherits HorizontalLayout {
     in property <string> desc;
     in property <string> value;
     in property <bool> is-recording: false;
+    in property <bool> can-clear: true;
     callback record-clicked();
     callback clear-clicked();
 
@@ -717,8 +789,8 @@ export component MHotkeyRow inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         keycap := Rectangle {
-            width: root.is-recording ? 176px : 132px;
-            height: 28px;
+            width: Math.clamp(key-label.preferred-width + 20px, 148px, 224px);
+            height: 30px;
             border-radius: 7px;
             background: root.is-recording ? Theme.primary-soft
                 : root.value == "" ? Theme.control
@@ -730,6 +802,7 @@ export component MHotkeyRow inherits HorizontalLayout {
 
             accessible-role: button;
             accessible-label: root.title + " 快捷键：" + (root.is-recording ? "正在录制，按 Esc 取消" : (root.value == "" ? "未设置" : root.value));
+            accessible-action-default => { root.record-clicked(); }
 
             animate background { duration: Theme.anim-fast; easing: ease-out; }
 
@@ -742,12 +815,13 @@ export component MHotkeyRow inherits HorizontalLayout {
                     return reject;
                 }
 
-                Text {
+                key-label := Text {
                     x: 8px;
                     y: 0px;
                     width: parent.width - 16px;
                     height: parent.height;
-                    text: root.is-recording ? "按下新快捷键，Esc 取消" : (root.value == "" ? "未设置" : root.value);
+                    text: root.is-recording ? "请按下快捷键…" : (root.value == "" ? "未设置" : root.value);
+                    overflow: elide;
                     color: root.is-recording ? Theme.primary-soft-text
                         : root.value == "" ? Theme.text-meta
                         : Theme.text;
@@ -786,7 +860,7 @@ export component MHotkeyRow inherits HorizontalLayout {
             accessible-name: "清除 " + root.title + " 快捷键";
             width: 28px;
             height: 28px;
-            enabled: root.value != "";
+            enabled: root.can-clear && root.value != "" && !root.is-recording;
             clicked => { root.clear-clicked(); }
         }
     }

@@ -1,7 +1,9 @@
 use crate::core::char_edit::{analyze_char_font, find_char_unit_at, inpaint_char, segment_all_lines, SingleCharUnit};
 use crate::core::clipboard::{set_clipboard_bgra, set_clipboard_text};
-use crate::core::config::AppConfig;
-use crate::core::hotkey::{current_mods, matches_hotkey, MOD_CONTROL, MOD_SHIFT};
+use crate::core::config::{AppConfig, HotkeyConfigData};
+use crate::core::hotkey::{
+    current_mods, format_hotkey, matches_hotkey, parse_hotkey, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
+};
 use crate::core::image_exporter::save_bgra_image;
 use crate::core::ocr::recognize_auto;
 use crate::core::save_path::{image_filter_pairs, save_with_policy};
@@ -157,6 +159,7 @@ struct OverlayState {
     tb_color_rects: Vec<(u32, RectI)>,
     tb_custom_color_rect: RectI,
     tb_stroke_rects: Vec<(f32, f32, &'static str, RectI)>,
+    copy_failed: bool,
     tb_hover_idx: Option<usize>,
     tb_pressed_idx: Option<usize>,
     tb_hover_color_idx: Option<usize>,
@@ -414,6 +417,7 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
         tb_color_rects: Vec::new(),
         tb_custom_color_rect: RectI::default(),
         tb_stroke_rects: Vec::new(),
+        copy_failed: false,
         tb_hover_idx: None,
         tb_pressed_idx: None,
         tb_hover_color_idx: None,
@@ -681,7 +685,11 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
     st.tb_buttons.clear();
     st.tb_color_rects.clear();
     st.tb_stroke_rects.clear();
+    st.tb_custom_color_rect = RectI::default();
+    st.tb_row2_rect = RectI::default();
     if st.state != SnippingState::Selected || st.selection.is_empty() {
+        st.copy_failed = false;
+        st.tb_row1_rect = RectI::default();
         st.tb_rect = RectI::default();
         return;
     }
@@ -741,7 +749,8 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
         y = norm.y - total_h - margin;
     }
     if y < boundary.y + 8 {
-        y = (norm.bottom() - total_h - margin).max(boundary.y + 8);
+        let max_y = (boundary.bottom() - total_h - 8).max(boundary.y + 8);
+        y = (norm.bottom() - total_h - margin).clamp(boundary.y + 8, max_y);
     }
 
     st.tb_row1_rect = RectI::new(x, y, row1_w, row1_h);
@@ -784,8 +793,90 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
             st.tb_stroke_rects.push((sw, fs, icon, RectI::new(sx, ry + (row2_h - custom_sz) / 2, custom_sz, custom_sz)));
             sx += custom_sz + (5.0 * sc).round() as i32;
         }
+    }
+}
+
+// Match WM_KEYDOWN priority so a reserved or shadowed key is never advertised for a tool.
+#[cfg(windows)]
+fn toolbar_tooltip(button: &TbButton, hk: &HotkeyConfigData) -> String {
+    use TbAction::{Cancel, Confirm, Ocr, Pin, Save, Tool, Undo};
+    let bindings: [(Option<TbAction>, &str, &str); 16] = [
+        (Some(Cancel), &hk.snipping_cancel, "Esc"),
+        (Some(Undo), &hk.snipping_undo, "Ctrl+Z"),
+        (Some(Pin), &hk.snipping_pin, "F3"),
+        (Some(Confirm), &hk.snipping_confirm, "Enter"),
+        (Some(Save), &hk.snipping_save, "Ctrl+S"),
+        (Some(Ocr), &hk.snipping_ocr, "Ctrl+O"),
+        (Some(Ocr), "", "O"),
+        (None, &hk.snipping_select_all, "Ctrl+A"),
+        (None, "", "C"),
+        (None, "", "Tab"),
+        (Some(Tool(ToolAction::Rect)), &hk.tool_rect, ""),
+        (Some(Tool(ToolAction::Arrow)), &hk.tool_arrow, ""),
+        (Some(Tool(ToolAction::Pencil)), &hk.tool_pencil, ""),
+        (Some(Tool(ToolAction::Text)), &hk.tool_text, ""),
+        (Some(Tool(ToolAction::Mosaic)), &hk.tool_mosaic, ""),
+        (Some(Tool(ToolAction::CharEdit)), &hk.tool_char_edit, ""),
+    ];
+    let target = Some(button.action);
+    for &(_, configured, builtin) in bindings.iter().filter(|(action, _, _)| *action == target) {
+        for key in [configured, builtin].into_iter().filter_map(parse_hotkey) {
+            let mods = if matches!(key.vk, 0x1B | 0x72 | 0x0D | 0x09) { 0 } else { key.modifiers };
+            let first = bindings.iter().find(|(_, custom, default)| {
+                matches_hotkey(key.vk, key.modifiers, custom) || matches_hotkey(key.vk, mods, default)
+            });
+            if key.modifiers & MOD_WIN == 0 && first.is_some_and(|(action, _, _)| *action == target) {
+                let label = format_hotkey(key).replace("Return", "Enter");
+                return format!("{}   {}", button.tooltip, label);
+            }
+        }
+    }
+    button.tooltip.into()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn toolbar_hints_respect_custom_keys_and_reserved_shortcuts() {
+    let mut keys = HotkeyConfigData::default();
+    let mut button = TbButton {
+        action: TbAction::Tool(ToolAction::Rect),
+        icon_name: "tool_rect",
+        tooltip: "矩形标注",
+        rect: RectI::default(),
+    };
+    keys.tool_rect = "Ctrl+Shift+R".into();
+    assert!(toolbar_tooltip(&button, &keys).ends_with("Ctrl+Shift+R"));
+    for conflict in ["", "Ctrl+A", "Ctrl+S", "Shift+F3", "Alt+Enter"] {
+        keys.tool_rect = conflict.into();
+        assert_eq!(toolbar_tooltip(&button, &keys), button.tooltip);
+    }
+    button.action = TbAction::Confirm;
+    button.tooltip = "完成并复制";
+    keys.snipping_confirm = "".into();
+    assert!(toolbar_tooltip(&button, &keys).ends_with("Enter"));
+}
+
+#[cfg(windows)]
+fn tooltip_layout(
+    st: &OverlayState,
+    button: &TbButton,
+    max_width: f32,
+    height: f32,
+) -> Option<(windows::Win32::Graphics::DirectWrite::IDWriteTextLayout, f32)> {
+    let fmt = st.text_fmts.tooltip.as_ref()?;
+    let tip = if st.copy_failed {
+        "复制失败，点击完成重试".to_owned()
     } else {
-        st.tb_row2_rect = RectI::default();
+        toolbar_tooltip(button, &st.cfg.hotkeys)
+    };
+    let text: Vec<u16> = tip.encode_utf16().collect();
+    unsafe {
+        let layout = st.dw.CreateTextLayout(&text, fmt, max_width, height).ok()?;
+        let mut metrics = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut metrics).ok()?;
+        let width = (metrics.width.ceil() + 18.0 * st.scale).max(52.0 * st.scale).min(max_width);
+        layout.SetMaxWidth(width).ok()?;
+        Some((layout, width))
     }
 }
 
@@ -795,7 +886,7 @@ fn paint_overlay() {
     use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-        D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
+        D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
     };
     use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
 
@@ -971,18 +1062,33 @@ fn paint_overlay() {
                         rt.DrawEllipse(&e, &accent, 1.5, None);
                     }
 
-                    // Size badge above top-left of selection
+                    // Keep the size label on the display containing the selection's top-left corner.
+                    let bounds = if mon_bounds.contains(norm.x, norm.y) {
+                        mon_bounds
+                    } else {
+                        let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                        let corner = RectI::new(norm.x, norm.y, 1, 1);
+                        monitor_bounds_and_scale(&st.monitors, st.snapshot.physical_rect, full, corner).0
+                    };
                     let badge_txt = format!("{} × {}", norm.w, norm.h);
-                    let bw = (84.0 * sc).max(badge_txt.len() as f32 * 8.0 * sc + 16.0);
+                    let inset = 4.0 * sc;
+                    let min_x = bounds.x as f32 + inset;
+                    let min_y = bounds.y as f32 + inset;
+                    let bw = ((badge_txt.chars().count() as f32 * 7.0 + 16.0).max(84.0) * sc)
+                        .min((bounds.w as f32 - 2.0 * inset).max(1.0));
                     let bh = 22.0 * sc;
-                    let by = if norm.y as f32 - bh - 6.0 >= 4.0 { norm.y as f32 - bh - 6.0 } else { norm.y as f32 + 6.0 };
-                    let br = D2D_RECT_F { left: norm.x as f32, top: by, right: norm.x as f32 + bw, bottom: by + bh };
-                    if let Ok(bg_badge) = rt.CreateSolidColorBrush(&d2d_color(0x141416, 0.85), None) {
+                    let bx = (norm.x as f32).clamp(min_x, (bounds.right() as f32 - bw - inset).max(min_x));
+                    let above = norm.y as f32 - bh - 6.0 * sc;
+                    let by = if above >= min_y { above } else { norm.y as f32 + 6.0 * sc };
+                    let by = by.clamp(min_y, (bounds.bottom() as f32 - bh - inset).max(min_y));
+                    let br = D2D_RECT_F { left: bx, top: by, right: bx + bw, bottom: by + bh };
+                    let alpha = if st.reduce_transparency { 1.0 } else { 0.85 };
+                    if let Ok(bg_badge) = rt.CreateSolidColorBrush(&d2d_color(0x141416, alpha), None) {
                         rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: 6.0 * sc, radiusY: 6.0 * sc }, &bg_badge);
                     }
                     if let Some(fmt) = st.text_fmts.size_badge.as_ref() {
                         let tw: Vec<u16> = badge_txt.encode_utf16().collect();
-                        rt.DrawText(&tw, fmt, &br, &white, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                        rt.DrawText(&tw, fmt, &br, &white, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                     }
                 }
             }
@@ -1070,12 +1176,16 @@ fn paint_overlay() {
                     }
                 }
 
-                // Tooltip pill for hovered toolbar button
-                if let Some(hi) = st.tb_hover_idx {
-                    if let Some(hb) = st.tb_buttons.get(hi) {
-                        let tip = hb.tooltip;
-                        let tw_px = (tip.chars().count() as f32 * 12.5 * sc + 18.0 * sc).max(52.0 * sc);
-                        let th_px = 24.0 * sc;
+                // A failed copy stays attached to the retry button even when invoked by keyboard.
+                let tip_button = if st.copy_failed {
+                    st.tb_buttons.iter().find(|b| b.action == TbAction::Confirm)
+                } else {
+                    st.tb_hover_idx.and_then(|i| st.tb_buttons.get(i))
+                };
+                if let Some(hb) = tip_button {
+                    let max_width = (mon_bounds.w as f32 - 8.0).max(1.0);
+                    let th_px = 24.0 * sc;
+                    if let Some((layout, tw_px)) = tooltip_layout(st, hb, max_width, th_px) {
                         let min_x = mon_bounds.x as f32 + 4.0;
                         let max_x = (mon_bounds.right() as f32 - tw_px - 4.0).max(min_x);
                         let tx = (hb.rect.center().0 as f32 - tw_px * 0.5).clamp(min_x, max_x);
@@ -1085,11 +1195,13 @@ fn paint_overlay() {
                             ty = (st.tb_rect.bottom() as f32 + 6.0 * sc).min(max_y);
                         }
                         let tr = D2D_RECT_F { left: tx, top: ty, right: tx + tw_px, bottom: ty + th_px };
+                        let bg_color = if st.copy_failed { pal.danger_soft } else { pal.card };
+                        let fg_color = if st.copy_failed { pal.danger_text } else { pal.text_primary };
                         if let (Ok(bg), Ok(bd), Ok(hl), Ok(fg)) = (
-                            rt.CreateSolidColorBrush(&d2d_color(pal.card, panel_alpha), None),
+                            rt.CreateSolidColorBrush(&d2d_color(bg_color, panel_alpha), None),
                             rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
                             rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
-                            rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
+                            rt.CreateSolidColorBrush(&d2d_color(fg_color, 1.0), None),
                         ) {
                             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bg);
                             rt.DrawLine(
@@ -1100,10 +1212,7 @@ fn paint_overlay() {
                                 None,
                             );
                             rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bd, 1.0, None);
-                            if let Some(fmt) = st.text_fmts.tooltip.as_ref() {
-                                let wtxt: Vec<u16> = tip.encode_utf16().collect();
-                                rt.DrawText(&wtxt, fmt, &tr, &fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-                            }
+                            rt.DrawTextLayout(Vector2 { X: tx, Y: ty }, &layout, &fg, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                         }
                     }
                 }
@@ -1469,7 +1578,15 @@ fn trigger_action(action: TbAction) {
             commit_text_editor();
             commit_char_editor();
             if let Some((snap, _)) = render_selected_area() {
-                let _ = set_clipboard_bgra(&snap.bgra, snap.width, snap.height);
+                if !set_clipboard_bgra(&snap.bgra, snap.width, snap.height) {
+                    OVERLAY.with(|c| {
+                        if let Some(st) = c.borrow_mut().as_mut() {
+                            st.copy_failed = true;
+                        }
+                    });
+                    paint_overlay();
+                    return;
+                }
             }
             close_overlay();
         }
@@ -2544,8 +2661,9 @@ unsafe extern "system" fn overlay_wnd_proc(
                 None,
             }
             let hit = OVERLAY.with(|c| {
-                let opt = c.borrow();
-                let Some(st) = opt.as_ref() else { return Hit::None };
+                let mut opt = c.borrow_mut();
+                let Some(st) = opt.as_mut() else { return Hit::None };
+                st.copy_failed = false;
                 if st.state == SnippingState::Selected {
                     for (i, b) in st.tb_buttons.iter().enumerate() {
                         if b.rect.contains(mx, my) {
@@ -2682,6 +2800,7 @@ unsafe extern "system" fn overlay_wnd_proc(
         WM_MOUSEMOVE => {
             let mx = (lparam.0 & 0xFFFF) as i16 as i32;
             let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut redraw = true;
             let cur = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
                 let Some(st) = opt.as_mut() else { return OverlayCursor::Cross };
@@ -2736,6 +2855,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                             };
                             st.selection = n;
                         } else {
+                            let hover = |s: &OverlayState| (
+                                s.tb_hover_idx, s.tb_hover_color_idx, s.tb_hover_custom_color,
+                                s.tb_hover_stroke_idx, s.char_bar_hover_id, s.hovered_char,
+                            );
+                            let previous = hover(st);
                             st.tb_hover_idx = st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
                             st.tb_hover_color_idx = st.tb_color_rects.iter().position(|(_, r)| r.contains(mx, my));
                             st.tb_hover_custom_color = !st.tb_custom_color_rect.is_empty() && st.tb_custom_color_rect.contains(mx, my);
@@ -2750,13 +2874,24 @@ unsafe extern "system" fn overlay_wnd_proc(
                             } else {
                                 st.hovered_char = None;
                             }
+                            // Ctrl+A on multiple displays positions the toolbar on the cursor's monitor.
+                            let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                            let changed = previous != hover(st);
+                            if changed {
+                                st.copy_failed = false;
+                            }
+                            redraw = changed || st.rt.is_none() || st.bg_bmp.is_none()
+                                || st.text_edit_hwnd.is_some() || st.char_edit_hwnd.is_some()
+                                || (st.monitors.len() > 1 && (st.selection == full || st.selection.is_empty()));
                         }
                     }
                 }
                 compute_overlay_cursor(st, mx, my)
             });
             set_overlay_cursor(cur);
-            paint_overlay();
+            if redraw {
+                paint_overlay();
+            }
             LRESULT(0)
         }
         WM_LBUTTONUP => {

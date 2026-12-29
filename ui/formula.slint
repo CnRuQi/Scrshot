@@ -26,6 +26,13 @@ export component FormulaWindow inherits Window {
     in-out property <int> error-kind: 0; // 0=none, 1=no-token, 2=offline-hint, 3=error
     in-out property <bool> show-token-dialog: false;
     in-out property <string> token-input: "";
+    property <string> token-draft;
+
+    function submit-token() {
+        root.show-token-dialog = false;
+        root.token-input = root.token-draft;
+        root.save-token(root.token-input);
+    }
 
     in-out property <string> copy-latex-label: "复制 LaTeX";
     in-out property <string> copy-md-label: "复制 Markdown";
@@ -53,8 +60,7 @@ export component FormulaWindow inherits Window {
                 return accept;
             }
             if ev.text == Key.Return && root.show-token-dialog {
-                root.show-token-dialog = false;
-                root.save-token(root.token-input);
+                root.submit-token();
                 return accept;
             }
             return reject;
@@ -66,7 +72,7 @@ export component FormulaWindow inherits Window {
 
             // Unified macOS top toolbar
             Rectangle {
-                height: 48px;
+                height: 52px;
                 background: Theme.toolbar;
 
                 HorizontalLayout {
@@ -111,9 +117,13 @@ export component FormulaWindow inherits Window {
                         alignment: center;
                         MButton {
                             label: "配置 Token…";
+                            tinted: root.no-token-banner && root.channel-index == 0;
                             width: 112px;
                             height: 30px;
-                            clicked => { root.show-token-dialog = true; }
+                            clicked => {
+                                root.token-draft = root.token-input;
+                                root.show-token-dialog = true;
+                            }
                         }
                     }
                 }
@@ -129,8 +139,7 @@ export component FormulaWindow inherits Window {
                 padding-right: 16px;
                 spacing: 12px;
 
-                // Inline no-token guidance banner (matched neutral bordered CTAs on amber surface)
-                if root.no-token-banner && root.channel-index == 0: Rectangle {
+                if root.no-token-banner && root.channel-index == 0 && !root.is-loading && root.error-kind == 0: Rectangle {
                     background: Theme.warning-soft;
                     border-width: 1px;
                     border-color: Theme.warning;
@@ -154,21 +163,13 @@ export component FormulaWindow inherits Window {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: "未配置 SimpleTeX 授权 Token，在线通道可能受限；可立即填入 Token 或切换至本地离线插件";
+                            text: root.token-input == "" ? "在线识别需要 SimpleTeX Token，也可安装离线识别插件。"
+                                : "SimpleTeX 授权失败，请检查 Token 或切换至离线识别。";
                             color: Theme.warning-text;
                             font-size: 12px;
                             font-weight: 600;
                             vertical-alignment: center;
                             wrap: word-wrap;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MButton {
-                                label: "配置 Token…";
-                                width: 112px;
-                                height: 30px;
-                                clicked => { root.show-token-dialog = true; }
-                            }
                         }
                         VerticalLayout {
                             alignment: center;
@@ -189,10 +190,17 @@ export component FormulaWindow inherits Window {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 6px;
-                        MSectionHeader { label: "选区原图"; }
+                        MSectionHeader { label: "选区原图"; height: 28px; }
                         MCard {
                             vertical-stretch: 1;
                             clip: true;
+                            if root.source-image.width == 0: Text {
+                                text: "暂无选区图像";
+                                color: Theme.text-meta;
+                                font-size: 12.5px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
                             Image {
                                 width: parent.width - 16px;
                                 height: parent.height - 16px;
@@ -208,7 +216,7 @@ export component FormulaWindow inherits Window {
                         spacing: 6px;
                         HorizontalLayout {
                             spacing: 8px;
-                            MSectionHeader { label: "公式渲染预览"; }
+                            MSectionHeader { label: "公式预览"; height: 28px; }
                             if root.is-loading: VerticalLayout {
                                 alignment: center;
                                 MStatusPill { label: "识别中…"; tone: 1; }
@@ -218,6 +226,8 @@ export component FormulaWindow inherits Window {
                                 alignment: center;
                                 MButton {
                                     label: "在线渲染预览";
+                                    enabled: !root.is-loading && root.latex-text != "";
+                                    tinted: true;
                                     width: 104px;
                                     height: 28px;
                                     clicked => { root.online-render-clicked(root.latex-text); }
@@ -255,7 +265,18 @@ export component FormulaWindow inherits Window {
                                     wrap: word-wrap;
                                     horizontal-alignment: center;
                                 }
-                                if root.error-kind == 3: HorizontalLayout {
+                                if root.error-kind == 1: HorizontalLayout {
+                                    alignment: center;
+                                    MButton {
+                                        label: "打开插件中心";
+                                        icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                                        has-icon: true;
+                                        width: 124px;
+                                        height: 30px;
+                                        clicked => { root.open-plugins-clicked(); }
+                                    }
+                                }
+                                if root.error-kind == 3 && root.source-image.width > 0: HorizontalLayout {
                                     alignment: center;
                                     MButton {
                                         label: "重试识别";
@@ -270,7 +291,7 @@ export component FormulaWindow inherits Window {
                 }
 
                 // LaTeX code
-                MSectionHeader { label: "LaTeX 源码（可直接修改编辑）"; }
+                MSectionHeader { label: "LaTeX 源码"; }
                 MCard {
                     vertical-stretch: 1;
                     clip: true;
@@ -280,7 +301,9 @@ export component FormulaWindow inherits Window {
                         x: 4px;
                         y: 4px;
                         text <=> root.latex-text;
-                        font-size: 13px;
+                        read-only: root.is-loading;
+                        placeholder-text: "可在此输入或修改 LaTeX 公式";
+                        font-size: 14px;
                         font-family: "Consolas";
                     }
                 }
@@ -300,6 +323,7 @@ export component FormulaWindow inherits Window {
 
                     Text {
                         text: root.status-text;
+                        overflow: elide;
                         color: root.error-kind == 3 ? Theme.danger-text : Theme.text-sub;
                         font-size: 12px;
                         vertical-alignment: center;
@@ -366,20 +390,18 @@ export component FormulaWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: "前往 simpletex.cn 免费获取，留空时将自动使用本地离线公式识别插件。";
+                                text: "可在 simpletex.cn 获取 Token。留空时使用已安装的离线识别插件。";
                                 color: Theme.text-sub;
                                 font-size: 12px;
                                 wrap: word-wrap;
                             }
                             LineEdit {
+                                init => { self.focus(); }
                                 height: 34px;
-                                text <=> root.token-input;
+                                text <=> root.token-draft;
                                 placeholder-text: "输入 SimpleTeX Token…";
                                 input-type: password;
-                                accepted => {
-                                    root.show-token-dialog = false;
-                                    root.save-token(root.token-input);
-                                }
+                                accepted => { root.submit-token(); }
                             }
                             HorizontalLayout {
                                 alignment: end;
@@ -395,10 +417,7 @@ export component FormulaWindow inherits Window {
                                     primary: true;
                                     width: 78px;
                                     height: 32px;
-                                    clicked => {
-                                        root.show-token-dialog = false;
-                                        root.save-token(root.token-input);
-                                    }
+                                    clicked => { root.submit-token(); }
                                 }
                             }
                         }

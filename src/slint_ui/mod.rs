@@ -5,7 +5,7 @@ pub mod plugins;
 pub mod settings;
 pub mod update;
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -107,6 +107,28 @@ pub fn run_window<T: ComponentHandle + 'static>(win: &T, dark: bool, smoke_test:
     }
     let _ = win.run();
     0
+}
+
+fn copy_handler<T: ComponentHandle + 'static>(
+    win: &T,
+    label: SharedString,
+    set_label: fn(&T, SharedString),
+    copy: fn(&str) -> bool,
+) -> impl Fn(SharedString) + 'static {
+    let weak = win.as_weak();
+    let timer = slint::Timer::default();
+    move |text: SharedString| {
+        let Some(w) = weak.upgrade() else { return };
+        let copied = !text.trim().is_empty() && copy(&text);
+        set_label(&w, if copied { "已复制" } else { "复制失败" }.into());
+        let reset = weak.clone();
+        let label = label.clone();
+        timer.start(slint::TimerMode::SingleShot, Duration::from_millis(1400), move || {
+            if let Some(w) = reset.upgrade() {
+                set_label(&w, label.clone());
+            }
+        });
+    }
 }
 
 pub fn rgba_to_slint_image(rgba: &[u8], width: u32, height: u32) -> slint::Image {

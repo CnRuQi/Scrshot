@@ -391,7 +391,7 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
         engine = OcrEngine::TryCreateFromUserProfileLanguages().ok();
     }
     let Some(engine) = engine else {
-        res.error_message = "当前 Windows 系统未安装可用的 OCR 语言包（可切换为 RapidOCR 离线引擎，或在 Windows「设置 → 时间和语言 → 语言」中安装 OCR 语言包）".into();
+        res.error_message = "Windows 缺少 OCR 语言包，请在系统设置的「时间和语言」中安装。".into();
         return res;
     };
 

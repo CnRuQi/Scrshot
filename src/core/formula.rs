@@ -605,7 +605,7 @@ pub fn recognize_formula(bgra: &[u8], width: u32, height: u32, preferred_mode: &
         return FormulaOcrResult {
             success: false,
             is_auth_error: true,
-            error_message: "在线公式通道需要授权 Token (可在 simpletex.cn 免费获取，每月赠送数千次调用)。\n请在右上角点击【配置 Token】填入，或在托盘【插件中心】安装本地离线插件。".into(),
+            error_message: "在线识别需要 SimpleTeX Token。\n可在右上角配置，或安装离线识别插件。".into(),
             engine_name: "在线云端通道".into(),
             elapsed_ms: start.elapsed().as_millis() as u64,
             ..Default::default()
@@ -656,7 +656,7 @@ fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &App
         Err(ureq::Error::Status(code, r)) => {
             if code == 401 || code == 403 {
                 res.is_auth_error = true;
-                res.error_message = "在线公式通道需要授权 Token (错误码 204/401)。\n可在右上角点击【配置 Token】填入免费 Token，或切换为【本地离线插件】。".into();
+                res.error_message = format!("SimpleTeX 授权失败（HTTP {code}）。\n请检查 Token，或使用离线识别插件。");
             } else {
                 res.error_message = format!("云端请求失败 (HTTP {code}): {}", read_http_string_capped(r, 64 * 1024).unwrap_or_default());
             }
