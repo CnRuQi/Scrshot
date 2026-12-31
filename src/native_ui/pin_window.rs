@@ -44,7 +44,12 @@ fn with_pins<R>(f: impl FnOnce(&mut HashMap<isize, Box<PinState>>) -> R) -> R {
 }
 
 #[cfg(windows)]
-pub fn create_pin(snap: ScreenSnapshot, global_rect: RectI, dpr: f64, cb: std::sync::Arc<dyn PinCallback>) {
+pub fn create_pin(
+    snap: ScreenSnapshot,
+    global_rect: RectI,
+    dpr: f64,
+    cb: std::sync::Arc<dyn PinCallback>,
+) {
     use windows::core::PCWSTR;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -163,10 +168,16 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
     };
 
     // Compose premultiplied BGRA surface with soft shadow, rounded clip, Miuix tonal border and inner highlight
-    let Some(canvas_len) = (ww as usize).checked_mul(wh as usize).and_then(|v| v.checked_mul(4)) else {
+    let Some(canvas_len) = (ww as usize)
+        .checked_mul(wh as usize)
+        .and_then(|v| v.checked_mul(4))
+    else {
         return;
     };
-    let Some(scaled_len) = content_w.checked_mul(content_h).and_then(|v| v.checked_mul(4)) else {
+    let Some(scaled_len) = content_w
+        .checked_mul(content_h)
+        .and_then(|v| v.checked_mul(4))
+    else {
         return;
     };
     if scaled_bgra.len() < scaled_len {
@@ -175,8 +186,16 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
     let mut canvas = vec![0u8; canvas_len];
     let corner_r = 10.0f32.min((content_w.min(content_h) as f32) * 0.25);
     let base_shadow_a = if dark { 38.0f32 } else { 24.0f32 };
-    let border_rgb = if hovered { pal.primary } else { pal.card_border };
-    let (br, bg, bb) = (((border_rgb >> 16) & 0xFF) as f32, ((border_rgb >> 8) & 0xFF) as f32, (border_rgb & 0xFF) as f32);
+    let border_rgb = if hovered {
+        pal.primary
+    } else {
+        pal.card_border
+    };
+    let (br, bg, bb) = (
+        ((border_rgb >> 16) & 0xFF) as f32,
+        ((border_rgb >> 8) & 0xFF) as f32,
+        (border_rgb & 0xFF) as f32,
+    );
     let border_a = if hovered { 0.94 } else { 0.85 };
     let border_w = if hovered { 1.6f32 } else { 1.0f32 };
     let hl_a = if dark { 32.0 / 255.0 } else { 88.0 / 255.0 };
@@ -289,7 +308,17 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
                     SourceConstantAlpha: 255,
                     AlphaFormat: AC_SRC_ALPHA as u8,
                 };
-                let _ = UpdateLayeredWindow(hwnd, None, Some(&dst), Some(&sz), Some(mem_dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
+                let _ = UpdateLayeredWindow(
+                    hwnd,
+                    None,
+                    Some(&dst),
+                    Some(&sz),
+                    Some(mem_dc),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
                 SelectObject(mem_dc, old);
             }
             let _ = DeleteObject(hbm.into());
@@ -300,7 +329,10 @@ fn render_pin_layered(hwnd: windows::Win32::Foundation::HWND) {
 
 #[cfg(windows)]
 fn save_pin(key: isize, hwnd: windows::Win32::Foundation::HWND) {
-    let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w as u32, s.orig_h as u32)));
+    let data = with_pins(|m| {
+        m.get(&key)
+            .map(|s| (s.orig_bgra.clone(), s.orig_w as u32, s.orig_h as u32))
+    });
     let Some((bgra, w, h)) = data else { return };
     let default_name = format!("Scrshot_Pin_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
     let res = save_with_policy(
@@ -327,8 +359,10 @@ unsafe extern "system" fn pin_wnd_proc(
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{LRESULT, POINT};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos,
         LoadCursorW, PostMessageW, SetCursor, SetForegroundWindow, SetWindowPos, TrackPopupMenu,
@@ -389,7 +423,15 @@ unsafe extern "system" fn pin_wnd_proc(
                 let _ = TrackMouseEvent(&mut tme);
                 render_pin_layered(hwnd);
             } else if let Some((nx, ny)) = moved_to {
-                let _ = SetWindowPos(hwnd, None, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    nx,
+                    ny,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
             }
             LRESULT(0)
         }
@@ -433,24 +475,30 @@ unsafe extern "system" fn pin_wnd_proc(
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let changed = with_pins(|m| {
-                let Some(s) = m.get_mut(&key) else { return false };
+                let Some(s) = m.get_mut(&key) else {
+                    return false;
+                };
                 if mods & MOD_CONTROL != 0 {
                     s.opacity = (s.opacity + steps as f64 * 0.05).clamp(0.10, 1.0);
                     return true;
                 }
                 let factor = if steps > 0 { 1.10f64 } else { 0.90f64 };
                 let max_bytes = 128usize * 1024 * 1024;
-                let max_side_scale = (8192.0 / s.orig_w.max(1) as f64)
-                    .min(8192.0 / s.orig_h.max(1) as f64);
-                let max_mem_scale = ((max_bytes as f64) / (4.0 * s.orig_w.max(1) as f64 * s.orig_h.max(1) as f64)).sqrt();
+                let max_side_scale =
+                    (8192.0 / s.orig_w.max(1) as f64).min(8192.0 / s.orig_h.max(1) as f64);
+                let max_mem_scale = ((max_bytes as f64)
+                    / (4.0 * s.orig_w.max(1) as f64 * s.orig_h.max(1) as f64))
+                    .sqrt();
                 let upper = 5.0f64.min(max_side_scale).min(max_mem_scale).max(0.20);
                 let new_scale = (s.scale_factor * factor.powi(steps.abs())).clamp(0.20, upper);
                 if (new_scale - s.scale_factor).abs() > 1e-4 {
                     let rx = (pt.x - s.win_x) as f64 / s.win_w.max(1) as f64;
                     let ry = (pt.y - s.win_y) as f64 / s.win_h.max(1) as f64;
                     s.scale_factor = new_scale;
-                    s.win_w = (s.orig_w as f64 * new_scale).round().max(20.0) as i32 + SHADOW_MARGIN * 2;
-                    s.win_h = (s.orig_h as f64 * new_scale).round().max(20.0) as i32 + SHADOW_MARGIN * 2;
+                    s.win_w =
+                        (s.orig_w as f64 * new_scale).round().max(20.0) as i32 + SHADOW_MARGIN * 2;
+                    s.win_h =
+                        (s.orig_h as f64 * new_scale).round().max(20.0) as i32 + SHADOW_MARGIN * 2;
                     s.win_x = pt.x - (s.win_w as f64 * rx) as i32;
                     s.win_y = pt.y - (s.win_h as f64 * ry) as i32;
                     return true;
@@ -469,17 +517,37 @@ unsafe extern "system" fn pin_wnd_proc(
             let hk = &cfg.hotkeys;
             if matches_hotkey(vk, mods, &hk.pin_close) || vk == 0x1B {
                 let _ = DestroyWindow(hwnd);
-            } else if matches_hotkey(vk, mods, &hk.pin_ocr) || (mods == MOD_CONTROL && vk == b'O' as u32) || (mods == 0 && vk == b'O' as u32) {
-                let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w as u32, s.orig_h as u32, s.dpr, s.cb.clone())));
+            } else if matches_hotkey(vk, mods, &hk.pin_ocr)
+                || (mods == MOD_CONTROL && vk == b'O' as u32)
+                || (mods == 0 && vk == b'O' as u32)
+            {
+                let data = with_pins(|m| {
+                    m.get(&key).map(|s| {
+                        (
+                            s.orig_bgra.clone(),
+                            s.orig_w as u32,
+                            s.orig_h as u32,
+                            s.dpr,
+                            s.cb.clone(),
+                        )
+                    })
+                });
                 if let Some((bgra, w, h, dpr, cb)) = data {
                     cb.trigger_ocr(bgra, w, h, dpr);
                 }
-            } else if matches_hotkey(vk, mods, &hk.pin_copy) || (mods == MOD_CONTROL && vk == b'C' as u32) {
-                let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w, s.orig_h)));
+            } else if matches_hotkey(vk, mods, &hk.pin_copy)
+                || (mods == MOD_CONTROL && vk == b'C' as u32)
+            {
+                let data = with_pins(|m| {
+                    m.get(&key)
+                        .map(|s| (s.orig_bgra.clone(), s.orig_w, s.orig_h))
+                });
                 if let Some((bgra, w, h)) = data {
                     let _ = set_clipboard_bgra(&bgra, w, h);
                 }
-            } else if matches_hotkey(vk, mods, &hk.pin_save) || (mods == MOD_CONTROL && vk == b'S' as u32) {
+            } else if matches_hotkey(vk, mods, &hk.pin_save)
+                || (mods == MOD_CONTROL && vk == b'S' as u32)
+            {
                 save_pin(key, hwnd);
             }
             LRESULT(0)
@@ -493,28 +561,94 @@ unsafe extern "system" fn pin_wnd_proc(
                     let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
                     let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(w.as_ptr()));
                 };
-                add(1, &format!("识别图中文字 ({})", if hk.pin_ocr.is_empty() { "Ctrl+O" } else { &hk.pin_ocr }));
+                add(
+                    1,
+                    &format!(
+                        "识别图中文字 ({})",
+                        if hk.pin_ocr.is_empty() {
+                            "Ctrl+O"
+                        } else {
+                            &hk.pin_ocr
+                        }
+                    ),
+                );
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                add(2, &format!("复制图片 ({})", if hk.pin_copy.is_empty() { "Ctrl+C" } else { &hk.pin_copy }));
-                add(3, &format!("保存图片为... ({})", if hk.pin_save.is_empty() { "Ctrl+S" } else { &hk.pin_save }));
+                add(
+                    2,
+                    &format!(
+                        "复制图片 ({})",
+                        if hk.pin_copy.is_empty() {
+                            "Ctrl+C"
+                        } else {
+                            &hk.pin_copy
+                        }
+                    ),
+                );
+                add(
+                    3,
+                    &format!(
+                        "保存图片为... ({})",
+                        if hk.pin_save.is_empty() {
+                            "Ctrl+S"
+                        } else {
+                            &hk.pin_save
+                        }
+                    ),
+                );
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                add(4, &format!("关闭贴图 ({} / 双击)", if hk.pin_close.is_empty() { "Esc" } else { &hk.pin_close }));
+                add(
+                    4,
+                    &format!(
+                        "关闭贴图 ({} / 双击)",
+                        if hk.pin_close.is_empty() {
+                            "Esc"
+                        } else {
+                            &hk.pin_close
+                        }
+                    ),
+                );
 
                 let mut pt = POINT::default();
                 let _ = GetCursorPos(&mut pt);
                 let _ = SetForegroundWindow(hwnd);
-                let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN, pt.x, pt.y, Some(0), hwnd, None);
-                let _ = PostMessageW(Some(hwnd), WM_NULL, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+                let cmd = TrackPopupMenu(
+                    menu,
+                    TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN,
+                    pt.x,
+                    pt.y,
+                    Some(0),
+                    hwnd,
+                    None,
+                );
+                let _ = PostMessageW(
+                    Some(hwnd),
+                    WM_NULL,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
                 let _ = DestroyMenu(menu);
                 match cmd.0 {
                     1 => {
-                        let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w as u32, s.orig_h as u32, s.dpr, s.cb.clone())));
+                        let data = with_pins(|m| {
+                            m.get(&key).map(|s| {
+                                (
+                                    s.orig_bgra.clone(),
+                                    s.orig_w as u32,
+                                    s.orig_h as u32,
+                                    s.dpr,
+                                    s.cb.clone(),
+                                )
+                            })
+                        });
                         if let Some((bgra, w, h, dpr, cb)) = data {
                             cb.trigger_ocr(bgra, w, h, dpr);
                         }
                     }
                     2 => {
-                        let data = with_pins(|m| m.get(&key).map(|s| (s.orig_bgra.clone(), s.orig_w, s.orig_h)));
+                        let data = with_pins(|m| {
+                            m.get(&key)
+                                .map(|s| (s.orig_bgra.clone(), s.orig_w, s.orig_h))
+                        });
                         if let Some((bgra, w, h)) = data {
                             let _ = set_clipboard_bgra(&bgra, w, h);
                         }

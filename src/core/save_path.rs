@@ -93,7 +93,14 @@ where
     }
 
     let initial_dir = build_base_dir(&cfg);
-    let Some(chosen) = pick_save_file_dialog(title, &initial_dir, default_name, filter_pairs, default_ext, owner) else {
+    let Some(chosen) = pick_save_file_dialog(
+        title,
+        &initial_dir,
+        default_name,
+        filter_pairs,
+        default_ext,
+        owner,
+    ) else {
         return SaveResult {
             saved: false,
             auto_saved: false,
@@ -158,7 +165,10 @@ pub fn pick_save_file_dialog(
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let ext_w: Vec<u16> = default_ext.encode_utf16().chain(std::iter::once(0)).collect();
+    let ext_w: Vec<u16> = default_ext
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
 
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
@@ -176,7 +186,10 @@ pub fn pick_save_file_dialog(
     };
 
     if unsafe { GetSaveFileNameW(&mut ofn) }.as_bool() {
-        let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
         let p = String::from_utf16_lossy(&file_buf[..len]);
         if !p.is_empty() {
             return Some(PathBuf::from(p));
@@ -215,7 +228,10 @@ pub fn pick_open_file_dialog(title: &str, filter_pairs: &[(&str, &str)]) -> Opti
     };
 
     if unsafe { GetOpenFileNameW(&mut ofn) }.as_bool() {
-        let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
         let p = String::from_utf16_lossy(&file_buf[..len]);
         if !p.is_empty() {
             return Some(PathBuf::from(p));

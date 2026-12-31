@@ -74,7 +74,11 @@ pub(crate) fn parse_rapidocr_output(
     height: u32,
     dpr: f64,
 ) -> OcrResult {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     let mut res = OcrResult {
         dpr,
         ..Default::default()
@@ -133,7 +137,11 @@ pub(crate) fn parse_rapidocr_output(
     let mut full_lines = Vec::new();
     if let Some(arr) = root.get("data").and_then(|v| v.as_array()) {
         for block in arr {
-            let text = block.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let text = block
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             if text.is_empty() {
                 continue;
             }
@@ -218,7 +226,10 @@ pub(crate) fn build_rapidocr_model_args(models_dir: &Path) -> Vec<String> {
         "--models=models".to_string(),
         "--det=ch_PP-OCRv4_det_infer.onnx".to_string(),
     ];
-    if models_dir.join("ch_ppocr_mobile_v2.0_cls_infer.onnx").is_file() {
+    if models_dir
+        .join("ch_ppocr_mobile_v2.0_cls_infer.onnx")
+        .is_file()
+    {
         args.push("--cls=ch_ppocr_mobile_v2.0_cls_infer.onnx".to_string());
     }
     args.push("--rec=rec_ch_PP-OCRv4_infer.onnx".to_string());
@@ -227,7 +238,11 @@ pub(crate) fn build_rapidocr_model_args(models_dir: &Path) -> Vec<String> {
 }
 
 fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResult {
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     let mut res = OcrResult {
         dpr,
         ..Default::default()
@@ -251,7 +266,10 @@ fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResu
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let temp_png = temp_dir().join(format!("scrshot_rapidocr_{}_{stamp}.png", std::process::id()));
+    let temp_png = temp_dir().join(format!(
+        "scrshot_rapidocr_{}_{stamp}.png",
+        std::process::id()
+    ));
     let _temp_guard = TempFileGuard::from_path(temp_png.clone());
     if let Err(e) = save_bgra_image(bgra, width, height, &temp_png) {
         res.error_message = format!("临时图像写入失败: {e}");
@@ -274,7 +292,12 @@ fn recognize_rapidocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -> OcrResu
         cmd.creation_flags(0x0800_0000);
     }
 
-    let out = match run_command_with_timeout(&mut cmd, Duration::from_secs(15), 8 * 1024 * 1024, 1024 * 1024) {
+    let out = match run_command_with_timeout(
+        &mut cmd,
+        Duration::from_secs(15),
+        8 * 1024 * 1024,
+        1024 * 1024,
+    ) {
         Ok(o) => o,
         Err((true, _)) => {
             res.error_message = "RapidOCR 识别处理超时".into();
@@ -345,7 +368,11 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
 
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     let mut res = OcrResult {
         dpr,
         ..Default::default()
@@ -398,7 +425,13 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
     let max_dim = OcrEngine::MaxImageDimension().unwrap_or(10_000).max(256) as f64;
     let (should_resize, nw, nh) = compute_ocr_scale(width, height, max_dim);
     let (proc_buf, pw, ph) = if should_resize {
-        let resized = resize_bgra_bilinear(&bgra[..expected_len], width as usize, height as usize, nw, nh);
+        let resized = resize_bgra_bilinear(
+            &bgra[..expected_len],
+            width as usize,
+            height as usize,
+            nw,
+            nh,
+        );
         if resized.is_empty() {
             res.error_message = "图像缩放失败".into();
             return res;
@@ -478,14 +511,23 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
                         Ok(rc) => rc,
                         Err(_) => continue,
                     };
-                    if !r.X.is_finite() || !r.Y.is_finite() || !r.Width.is_finite() || !r.Height.is_finite() {
+                    if !r.X.is_finite()
+                        || !r.Y.is_finite()
+                        || !r.Width.is_finite()
+                        || !r.Height.is_finite()
+                    {
                         continue;
                     }
                     let rx = r.X as f64 / sx;
                     let ry = r.Y as f64 / sy;
                     let rw = r.Width as f64 / sx;
                     let rh = r.Height as f64 / sy;
-                    let phys = RectI::new(rx.round() as i32, ry.round() as i32, rw.round() as i32, rh.round() as i32);
+                    let phys = RectI::new(
+                        rx.round() as i32,
+                        ry.round() as i32,
+                        rw.round() as i32,
+                        rh.round() as i32,
+                    );
                     let log = RectI::new(
                         (rx / dpr).round() as i32,
                         (ry / dpr).round() as i32,
@@ -523,7 +565,13 @@ fn recognize_windows_media_ocr(bgra: &[u8], width: u32, height: u32, dpr: f64) -
     res
 }
 
-pub fn recognize_with_engine(engine: &str, bgra: &[u8], width: u32, height: u32, dpr: f64) -> (OcrResult, String) {
+pub fn recognize_with_engine(
+    engine: &str,
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    dpr: f64,
+) -> (OcrResult, String) {
     if engine == "RapidOCR" && is_rapidocr_ready() {
         let r = recognize_rapidocr(bgra, width, height, dpr);
         (r, "RapidOCR".into())
@@ -541,7 +589,13 @@ pub fn recognize_with_engine(engine: &str, bgra: &[u8], width: u32, height: u32,
     }
 }
 
-pub fn recognize_auto(bgra: &[u8], width: u32, height: u32, dpr: f64, preferred: &str) -> (OcrResult, String) {
+pub fn recognize_auto(
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    dpr: f64,
+    preferred: &str,
+) -> (OcrResult, String) {
     let rapid_ok = is_rapidocr_ready();
     let win_ok = is_windows_ocr_ready();
     let primary = select_ocr_engine(preferred, rapid_ok, win_ok);
@@ -617,7 +671,9 @@ pub fn format_ocr_text(raw: &str, merge_paragraphs: bool, remove_spaces: bool) -
 
 fn is_cjk(c: char) -> bool {
     let u = c as u32;
-    (0x4E00..=0x9FFF).contains(&u) || (0x3000..=0x303F).contains(&u) || (0xFF00..=0xFFEF).contains(&u)
+    (0x4E00..=0x9FFF).contains(&u)
+        || (0x3000..=0x303F).contains(&u)
+        || (0xFF00..=0xFFEF).contains(&u)
 }
 
 #[cfg(test)]
@@ -653,14 +709,23 @@ mod tests {
 
     #[test]
     fn test_format_ocr_text_multi_spaces() {
-        assert_eq!(format_ocr_text("你   \t  好  world", false, true), "你好  world");
+        assert_eq!(
+            format_ocr_text("你   \t  好  world", false, true),
+            "你好  world"
+        );
     }
 
     #[test]
     fn test_select_ocr_engine() {
         assert_eq!(select_ocr_engine("WindowsMedia", true, false), "RapidOCR");
-        assert_eq!(select_ocr_engine("WindowsMedia", true, true), "WindowsMedia");
-        assert_eq!(select_ocr_engine("WindowsMedia", false, false), "WindowsMedia");
+        assert_eq!(
+            select_ocr_engine("WindowsMedia", true, true),
+            "WindowsMedia"
+        );
+        assert_eq!(
+            select_ocr_engine("WindowsMedia", false, false),
+            "WindowsMedia"
+        );
         assert_eq!(select_ocr_engine("RapidOCR", true, true), "RapidOCR");
         assert_eq!(select_ocr_engine("RapidOCR", false, true), "WindowsMedia");
         assert_eq!(select_ocr_engine("", true, false), "RapidOCR");

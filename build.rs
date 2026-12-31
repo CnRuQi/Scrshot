@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    let config = slint_build::CompilerConfiguration::new()
-        .with_style("fluent".into());
+    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
     slint_build::compile_with_config("ui/app.slint", config)
         .expect("Failed to compile Slint UI definitions");
 
@@ -16,7 +15,8 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR missing"));
         let res_obj = out_dir.join("scrshot_res.o");
-        let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR missing"));
+        let manifest_dir =
+            PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR missing"));
         let inc_dir = manifest_dir.join("resources");
 
         let status = Command::new("windres")

@@ -1,22 +1,54 @@
-"""Build standalone CTranslate2 int8 EN<->ZH offline translation plugin ZIP for Scrshot."""
+"""Build Scrshot offline translation plugin ZIP bundled with a compact Qwen3-0.6B LLM (llama.cpp CPU).
+
+Layout inside the ZIP:
+    config.json
+    llama/llama-completion.exe + required DLLs   (~40 MB, llama.cpp b13850 CPU build)
+    models/qwen3-0.6b-q4_k_m.gguf                 (~378 MiB, Qwen3-0.6B Q4_K_M)
+
+The GGUF is stored without recompression; the resulting plugin ZIP is ~400 MB.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
+import threading
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ARGOS_MODELS = {
-    "en-zh": "https://argos-net.com/v1/translate-en_zh-1_9.argosmodel",
-    "zh-en": "https://argos-net.com/v1/translate-zh_en-1_9.argosmodel",
-}
+LLAMA_TAG = "b13850"
+LLAMA_ZIP_URL = (
+    f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
+)
+LLAMA_ZIP_SIZE = 27_840_480
+LLAMA_ZIP_SHA256 = "7e726229af21718fe16856011a298da695005ad8fabb89fcbf8413726a1b0f85"
 
-KEEP_SUFFIXES = {".bin", ".json", ".txt", ".spm", ".model", ".vocab"}
+QWEN_REPO = "unsloth/Qwen3-0.6B-GGUF"
+QWEN_REVISION = "50968a4468ef4233ed78cd7c3de230dd1d61a56b"
+QWEN_URL = (
+    f"https://huggingface.co/{QWEN_REPO}/resolve/{QWEN_REVISION}/Qwen3-0.6B-Q4_K_M.gguf"
+)
+QWEN_FILENAME = "qwen3-0.6b-q4_k_m.gguf"
+QWEN_SIZE = 396_705_472
+QWEN_BLOB_SHA256 = "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+
+RUNTIME_FILES = [
+    "llama-completion.exe",
+    "llama-completion-impl.dll",
+    "llama-server.exe",
+    "llama-server-impl.dll",
+    "llama-common.dll",
+    "llama.dll",
+    "ggml.dll",
+    "ggml-base.dll",
+    "libomp.dll",
+    "mtmd.dll",
+    "LICENSE-LLVM-OpenMP",
+]
 
 
 def sha256_file(path: Path) -> str:
@@ -27,172 +59,172 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download_file(url: str, dst: Path) -> None:
-    if dst.is_file() and dst.stat().st_size > 10 * 1024 * 1024:
-        print(f"  [CACHE] 复用已下载模型: {dst} ({dst.stat().st_size / 1048576:.2f} MB)")
-        return
+def verify_integrity(path: Path, expected_size: int, expected_sha256: str) -> None:
+    if expected_size and path.stat().st_size != expected_size:
+        path.unlink(missing_ok=True)
+        raise RuntimeError(f"{path.name} 大小不符: 期望 {expected_size}，实际文件已删除")
+    actual = sha256_file(path)
+    if actual.lower() != expected_sha256.lower():
+        path.unlink(missing_ok=True)
+        raise RuntimeError(f"{path.name} SHA-256 校验失败（期望 {expected_sha256}，实际 {actual}），已删除损坏文件")
+
+
+def download_file(url: str, dst: Path, expected_size: int = 0, expected_sha256: str = "") -> None:
+    if dst.is_file() and (expected_size == 0 or dst.stat().st_size == expected_size):
+        try:
+            if expected_sha256:
+                verify_integrity(dst, expected_size, expected_sha256)
+            print(f"  [CACHE] 复用已校验文件: {dst}")
+            return
+        except RuntimeError as exc:
+            print(f"  [WARN] 缓存文件校验未过，重新下载: {exc}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(dst.suffix + ".part")
-    print(f"  [DL] 下载 {url} ...")
-    req = urllib.request.Request(url, headers={"User-Agent": "Scrshot-Plugin-Builder/2.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp, tmp.open("wb") as out:
-        total = int(resp.headers.get("Content-Length", 0))
-        got = 0
-        last_pct = -10
-        while True:
-            buf = resp.read(256 * 1024)
-            if not buf:
-                break
-            out.write(buf)
-            got += len(buf)
-            if total > 0:
-                pct = int(got * 100 / total)
-                if pct >= last_pct + 20:
-                    last_pct = pct
-                    print(f"    ... {pct}% ({got / 1048576:.1f} / {total / 1048576:.1f} MB)")
+    print(f"  [DL] {url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "Scrshot-Plugin-Builder/4.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
+        shutil.copyfileobj(resp, out, 1024 * 1024)
     tmp.replace(dst)
-    print(f"  [OK] 完成: {dst} ({dst.stat().st_size / 1048576:.2f} MB)")
+    if expected_sha256:
+        verify_integrity(dst, expected_size, expected_sha256)
+    print(f"  [OK] {dst.name} ({dst.stat().st_size / 1048576:.2f} MB)")
 
 
-def extract_argos_model(archive_path: Path, out_dir: Path) -> None:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+def download_range_parallel(url: str, dst: Path, total: int, sha256: str, workers: int = 8) -> None:
+    """Parallel HTTP range download (for large GGUF from slow single-connection hosts)."""
+    if dst.is_file() and dst.stat().st_size == total:
+        if sha256_file(dst) == sha256.lower():
+            print(f"  [CACHE] 复用已校验 GGUF: {dst}")
+            return
+        print("  [WARN] 缓存 GGUF 哈希不符，删除后重新下载")
+        dst.unlink(missing_ok=True)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    chunk = (total + workers - 1) // workers
+    ranges = []
+    for i in range(workers):
+        start = i * chunk
+        end = min(total - 1, start + chunk - 1)
+        if start > end:
+            break
+        ranges.append((i, start, end, end - start + 1))
+    done = [0] * len(ranges)
+    lock = threading.Lock()
+    parts: list[Path] = []
 
-    with zipfile.ZipFile(archive_path, "r") as zf:
-        names = [n for n in zf.namelist() if not n.endswith("/")]
-        top_dirs = {n.split("/", 1)[0] for n in names if "/" in n}
-        strip_prefix = f"{next(iter(top_dirs))}/" if len(top_dirs) == 1 else ""
+    def fetch(item):
+        idx, start, end, size = item
+        part = dst.with_name(f"{dst.name}.part{idx}")
+        parts.append(part)
+        for attempt in range(4):
+            try:
+                have = part.stat().st_size if part.exists() else 0
+                if have == size:
+                    done[idx] = size
+                    return
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        "User-Agent": "Scrshot-Plugin-Builder/4.0",
+                        "Range": f"bytes={start + have}-{end}",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=120) as resp, part.open("ab" if have else "wb") as out:
+                    while True:
+                        buf = resp.read(512 * 1024)
+                        if not buf:
+                            break
+                        out.write(buf)
+                        with lock:
+                            done[idx] += len(buf)
+                if part.stat().st_size == size:
+                    return
+            except Exception as exc:
+                print(f"    [WARN] chunk {idx} attempt {attempt + 1} failed: {exc}")
+        raise RuntimeError(f"下载分片 {idx} 失败")
 
-        print(f"  [EXTRACT] {archive_path.name} ({len(names)} files, strip={strip_prefix!r})")
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            rel = info.filename
-            if strip_prefix and rel.startswith(strip_prefix):
-                rel = rel[len(strip_prefix):]
-            rel_path = Path(rel)
-            if ".." in rel_path.parts or rel_path.is_absolute():
-                raise RuntimeError(f"非法模型包路径: {info.filename}")
-            if rel_path.parts and rel_path.parts[0].lower() == "stanza":
-                continue
-            if rel_path.suffix.lower() not in KEEP_SUFFIXES:
-                continue
-            target = out_dir / rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info, "r") as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-
-    kept = sorted(p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file())
-    print(f"  [OK] 保留运行文件 ({len(kept)}): {kept}")
+    print(f"  [DL] {QWEN_FILENAME} ({total / 1048576:.1f} MB, {workers} 并发分段) ...")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(fetch, ranges))
+    with dst.open("wb") as out:
+        for part in sorted(parts, key=lambda p: int(p.name.rsplit("part", 1)[1])):
+            with part.open("rb") as f:
+                shutil.copyfileobj(f, out, 8 * 1024 * 1024)
+    for part in parts:
+        part.unlink(missing_ok=True)
+    if dst.stat().st_size != total:
+        raise RuntimeError(f"GGUF 合并后大小不符: {dst.stat().st_size} != {total}")
+    verify_integrity(dst, total, sha256)
+    print(f"  [OK] {dst.name} 已通过 SHA-256 校验 ({dst.stat().st_size / 1048576:.2f} MB)")
 
 
-def ensure_build_venv(work_root: Path) -> Path:
-    uv = shutil.which("uv")
-    if not uv:
-        raise RuntimeError("未找到 uv，请先安装 uv")
-    venv_dir = work_root / "venv"
-    py_exe = venv_dir / "Scripts" / "python.exe"
-    if not py_exe.is_file():
-        print(f">>> [1/4] 创建隔离 Python 3.12 构建环境: {venv_dir}")
-        subprocess.run([uv, "venv", "--python", "3.12", str(venv_dir)], check=True)
-    else:
-        print(f">>> [1/4] 复用隔离构建环境: {venv_dir}")
+def resolve_llama_dir(work_root: Path) -> Path:
+    override = os.environ.get("SCRRSHOT_LLAMA_DIR", "").strip()
+    if override and Path(override).is_dir():
+        return Path(override)
+    cache_dir = work_root / "cache"
+    zip_path = cache_dir / f"llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
+    extract_dir = cache_dir / f"llama-{LLAMA_TAG}"
+    marker = extract_dir / "llama-completion.exe"
+    if not marker.is_file():
+        download_file(LLAMA_ZIP_URL, zip_path, LLAMA_ZIP_SIZE, LLAMA_ZIP_SHA256)
+        if extract_dir.exists():
+            shutil.rmtree(extract_dir)
+        extract_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(extract_dir)
+    return extract_dir
 
-    print(">>> [2/4] 安装 ctranslate2==4.9.5, sentencepiece==0.2.3, pyinstaller ...")
-    subprocess.run(
-        [
-            uv,
-            "pip",
-            "install",
-            "--python",
-            str(py_exe),
-            "ctranslate2==4.9.5",
-            "sentencepiece==0.2.3",
-            "pyinstaller",
-        ],
-        check=True,
+
+def resolve_qwen_gguf(work_root: Path) -> Path:
+    override = (
+        os.environ.get("SCRRSHOT_MODEL_GGUF", "").strip()
+        or os.environ.get("SCRRSHOT_QWEN_GGUF", "").strip()
     )
-    return py_exe
+    candidates = [Path(override)] if override else []
+    candidates.append(work_root / "cache" / QWEN_FILENAME)
+    for cand in candidates:
+        if cand.is_file():
+            verify_integrity(cand, QWEN_SIZE, QWEN_BLOB_SHA256)
+            print(f"  [CACHE] 复用已校验 GGUF: {cand}")
+            return cand
+    target = work_root / "cache" / QWEN_FILENAME
+    download_range_parallel(QWEN_URL, target, QWEN_SIZE, QWEN_BLOB_SHA256)
+    return target
 
 
 def main() -> int:
     root_dir = Path(__file__).resolve().parent.parent
     plugin_src = root_dir / "plugins" / "translation"
-    runner_py = plugin_src / "translator_runner.py"
     config_json = plugin_src / "config.json"
     dist_dir = root_dir / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
 
-    work_root = Path(os.environ.get("TEMP", str(root_dir))) / "scrshot_trans_build"
-    cache_dir = work_root / "cache"
-    models_stage = work_root / "models"
-    pyi_dist = work_root / "pyi_dist"
-    pyi_work = work_root / "pyi_work"
+    work_root = Path(
+        os.environ.get("SCRRSHOT_TRANS_BUILD_ROOT")
+        or (Path(os.environ.get("TEMP", str(root_dir))) / "scrshot_trans_build")
+    )
+    work_root.mkdir(parents=True, exist_ok=True)
+
+    print(">>> [1/3] 准备 llama.cpp CPU 运行时 ...")
+    llama_dir = resolve_llama_dir(work_root)
+
+    print(">>> [2/3] 准备 Qwen3-0.6B Q4_K_M GGUF 轻量大模型 ...")
+    qwen_path = resolve_qwen_gguf(work_root)
+
+    print(">>> [3/3] 组装插件目录并压制 ZIP ...")
     stage_dir = work_root / "stage"
-
-    py_exe = ensure_build_venv(work_root)
-
-    print(">>> [3/4] 下载并解包 Argos 1.9 CTranslate2 int8 模型 ...")
-    for pair, url in ARGOS_MODELS.items():
-        fname = url.rsplit("/", 1)[-1]
-        dst = cache_dir / fname
-        download_file(url, dst)
-        extract_argos_model(dst, models_stage / pair)
-
-    print(">>> [4/4] PyInstaller 打包 translator-engine.exe 并压制插件 ZIP ...")
-    for d in (pyi_dist, pyi_work, stage_dir):
-        if d.exists():
-            shutil.rmtree(d)
-
-    pyi_cmd = [
-        str(py_exe),
-        "-m",
-        "PyInstaller",
-        "--onedir",
-        "--console",
-        "--noconfirm",
-        "--clean",
-        "--name",
-        "translator-engine",
-        "--distpath",
-        str(pyi_dist),
-        "--workpath",
-        str(pyi_work),
-        "--specpath",
-        str(work_root),
-        "--collect-submodules",
-        "ctranslate2",
-        "--collect-binaries",
-        "ctranslate2",
-        "--collect-submodules",
-        "sentencepiece",
-        "--collect-binaries",
-        "sentencepiece",
-        "--exclude-module",
-        "tkinter",
-        "--exclude-module",
-        "unittest",
-        "--exclude-module",
-        "test",
-        "--exclude-module",
-        "pydoc",
-        "--exclude-module",
-        "doctest",
-        "--exclude-module",
-        "sqlite3",
-        "--exclude-module",
-        "xmlrpc",
-        str(runner_py),
-    ]
-    subprocess.run(pyi_cmd, check=True)
-
-    built_dir = pyi_dist / "translator-engine"
-    if not (built_dir / "translator-engine.exe").is_file():
-        raise RuntimeError(f"未生成 {built_dir / 'translator-engine.exe'}")
-
-    shutil.copytree(built_dir, stage_dir, dirs_exist_ok=True)
-    shutil.copytree(models_stage, stage_dir / "models", dirs_exist_ok=True)
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    llama_dst = stage_dir / "llama"
+    llama_dst.mkdir(parents=True, exist_ok=True)
+    for name in RUNTIME_FILES + sorted(p.name for p in llama_dir.glob("ggml-cpu-*.dll")):
+        src = llama_dir / name
+        if not src.is_file():
+            raise RuntimeError(f"llama.cpp 运行时缺少文件: {src}")
+        shutil.copy2(src, llama_dst / name)
+    models_dst = stage_dir / "models"
+    models_dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(qwen_path, models_dst / QWEN_FILENAME)
     shutil.copy2(config_json, stage_dir / "config.json")
 
     zip_path = dist_dir / "scrshot-plugin-translation-en-zh.zip"
@@ -210,14 +242,17 @@ def main() -> int:
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for fp in files:
             arcname = fp.relative_to(stage_dir).as_posix()
-            zf.write(fp, arcname)
+            if fp.suffix.lower() in (".gguf", ".bin"):
+                zf.write(fp, arcname, compress_type=zipfile.ZIP_STORED)
+            else:
+                zf.write(fp, arcname)
 
     zip_bytes = zip_path.stat().st_size
     zip_sha = sha256_file(zip_path)
     print("==================================================")
     print(f"  插件包: {zip_path}")
-    print(f"  压缩大小: {zip_bytes / 1048576:.2f} MB ({zip_bytes} bytes)")
-    print(f"  解压大小: {total_raw / 1048576:.2f} MB | 文件数: {entry_count}")
+    print(f"  压缩大小: {zip_bytes / 1048576:.2f} MiB ({zip_bytes} bytes)")
+    print(f"  解压大小: {total_raw / 1048576:.2f} MiB | 文件数: {entry_count}")
     print(f"  SHA-256: {zip_sha}")
     print("==================================================")
     return 0

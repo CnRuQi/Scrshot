@@ -11,7 +11,7 @@ export component UpdateWindow inherits Window {
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> current-version: "2.1.8";
+    in property <string> current-version: "2.1.9";
     in property <string> remote-version: "";
     in property <bool> can-update: false;
     in property <string> asset-name: "";
@@ -258,7 +258,7 @@ export component UpdateWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: "下载源：GitHub（CnRuQi/Scrshot）\n更新包：" + root.asset-name + "（" + root.size-mb + " MB）\n\n下载完成后点击「重启并更新」即可自动升级（若位于 Program Files 会请求管理员授权）。";
+                                text: "下载源：GitHub（CnRuQi/Scrshot）\n更新包：" + root.asset-name + "（" + root.size-mb + " MB）\n\n下载完成后点击「重启并更新」即可自动完成升级（全程普通用户权限，不请求管理员授权）。";
                                 color: Theme.text-sub;
                                 font-size: 12.5px;
                                 wrap: word-wrap;

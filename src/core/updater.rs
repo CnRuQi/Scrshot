@@ -1,27 +1,28 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::config::{AppConfig, APP_VERSION};
-use super::downloader::{download_file, DownloadError, DownloadOptions, DownloadPhase, DownloadProgress};
+use super::downloader::{
+    download_file, DownloadError, DownloadOptions, DownloadPhase, DownloadProgress,
+};
 use super::formula::{read_http_string_capped, sanitize_filename_token};
 use super::paths::{exe_dir, temp_dir};
 use super::proxy::build_ureq_agent;
 
 const MAX_UPDATE_ZIP_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_UPDATE_ZIP_ENTRIES: usize = 4096;
+const MAX_UPDATE_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
 
 const GITHUB_VERSION_JSON: &str =
     "https://github.com/CnRuQi/Scrshot/releases/latest/download/version.json";
-const GITHUB_RELEASES_LATEST_WEB: &str =
-    "https://github.com/CnRuQi/Scrshot/releases/latest";
-const GITHUB_API_LATEST: &str =
-    "https://api.github.com/repos/CnRuQi/Scrshot/releases/latest";
-const GITHUB_API_TAG_PREFIX: &str =
-    "https://api.github.com/repos/CnRuQi/Scrshot/releases/tags/";
+const GITHUB_RELEASES_LATEST_WEB: &str = "https://github.com/CnRuQi/Scrshot/releases/latest";
+const GITHUB_API_LATEST: &str = "https://api.github.com/repos/CnRuQi/Scrshot/releases/latest";
+const GITHUB_API_TAG_PREFIX: &str = "https://api.github.com/repos/CnRuQi/Scrshot/releases/tags/";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateInfo {
@@ -34,11 +35,14 @@ pub struct UpdateInfo {
     pub size_bytes: u64,
     pub download_url: String,
     pub has_update: bool,
+    /// 期望的更新包 SHA-256（来自 version.json 或 GitHub Release asset digest）。
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone)]
 pub enum CheckOutcome {
-    UpdateAvailable(UpdateInfo),
+    UpdateAvailable(Box<UpdateInfo>),
     UpToDate,
 }
 
@@ -113,8 +117,18 @@ pub fn parse_version_json(json_text: &str, current_version: &str) -> Result<Chec
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let sha256 = match obj
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => normalize_sha256(raw)
+            .ok_or_else(|| "version.json 的 sha256 字段格式无效".to_string())?,
+        None => String::new(),
+    };
 
-    Ok(CheckOutcome::UpdateAvailable(UpdateInfo {
+    Ok(CheckOutcome::UpdateAvailable(Box::new(UpdateInfo {
         version: remote_ver,
         tag_name: tag_name.clone(),
         title: format!("Scrshot {tag_name}"),
@@ -124,7 +138,8 @@ pub fn parse_version_json(json_text: &str, current_version: &str) -> Result<Chec
         size_bytes,
         download_url,
         has_update: true,
-    }))
+        sha256,
+    })))
 }
 
 pub fn extract_tag_from_release_url(url: &str) -> Option<String> {
@@ -144,7 +159,10 @@ fn enrich_release_notes_best_effort(cfg: &AppConfig, info: &mut UpdateInfo) {
     let agent = build_ureq_agent(cfg, 4);
     let Ok(resp) = agent
         .get(&url)
-        .set("User-Agent", &format!("Scrshot-App/{APP_VERSION} (Windows x64)"))
+        .set(
+            "User-Agent",
+            &format!("Scrshot-App/{APP_VERSION} (Windows x64)"),
+        )
         .set("Accept", "application/vnd.github.v3+json")
         .call()
     else {
@@ -156,10 +174,18 @@ fn enrich_release_notes_best_effort(cfg: &AppConfig, info: &mut UpdateInfo) {
     let Ok(obj) = serde_json::from_str::<Value>(&text) else {
         return;
     };
-    if let Some(body) = obj.get("body").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+    if let Some(body) = obj
+        .get("body")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+    {
         info.release_notes = body.to_string();
     }
-    if let Some(name) = obj.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+    if let Some(name) = obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+    {
         info.title = name.trim().to_string();
     }
     if let Some(pub_at) = obj.get("published_at").and_then(|v| v.as_str()) {
@@ -171,12 +197,17 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
     let agent = build_ureq_agent(cfg, 12);
     let resp = agent
         .get(GITHUB_API_LATEST)
-        .set("User-Agent", &format!("Scrshot-App/{APP_VERSION} (Windows x64)"))
+        .set(
+            "User-Agent",
+            &format!("Scrshot-App/{APP_VERSION} (Windows x64)"),
+        )
         .set("Accept", "application/vnd.github.v3+json")
         .call()
         .map_err(|e| match e {
             ureq::Error::Status(404, _) => "未发现远端发布版本 (HTTP 404)".to_string(),
-            ureq::Error::Status(403, _) => "请求频率过高受限 (HTTP 403: API rate limit exceeded)".to_string(),
+            ureq::Error::Status(403, _) => {
+                "请求频率过高受限 (HTTP 403: API rate limit exceeded)".to_string()
+            }
             other => format!("{other}"),
         })?;
 
@@ -184,7 +215,12 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
         .map_err(|e| format!("读取远端版本信息失败: {e}"))?;
     let obj: Value = serde_json::from_str(&text)
         .map_err(|_| "解析远端版本信息失败 (JSON 格式错误)".to_string())?;
-    let tag_name = obj.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let tag_name = obj
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if tag_name.is_empty() {
         return Err("远端版本信息不完整 (缺少 tag_name)".into());
     }
@@ -200,8 +236,16 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
             .filter(|s| !s.trim().is_empty())
             .map(|s| s.trim().to_string())
             .unwrap_or_else(|| format!("Scrshot {tag_name}")),
-        release_notes: obj.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        published_at: obj.get("published_at").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        release_notes: obj
+            .get("body")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        published_at: obj
+            .get("published_at")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
         has_update: has_newer,
         ..Default::default()
     };
@@ -213,7 +257,16 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
             if low.contains("scrshot-") && low.ends_with("-windows-x64.zip") {
                 info.asset_name = name.to_string();
                 info.size_bytes = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                info.download_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                info.download_url = a
+                    .get("browser_download_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                info.sha256 = a
+                    .get("digest")
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_sha256)
+                    .unwrap_or_default();
                 break;
             }
         }
@@ -224,7 +277,16 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
                 if low.ends_with(".zip") && !low.contains("plugin") {
                     info.asset_name = name.to_string();
                     info.size_bytes = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                    info.download_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    info.download_url = a
+                        .get("browser_download_url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    info.sha256 = a
+                        .get("digest")
+                        .and_then(|v| v.as_str())
+                        .and_then(normalize_sha256)
+                        .unwrap_or_default();
                     break;
                 }
             }
@@ -234,9 +296,11 @@ fn check_via_github_api(cfg: &AppConfig) -> Result<CheckOutcome, String> {
     if !has_newer {
         Ok(CheckOutcome::UpToDate)
     } else if info.download_url.is_empty() {
-        Err(format!("发现新版本 v{remote_ver} 但未找到可用的 Windows 更新包"))
+        Err(format!(
+            "发现新版本 v{remote_ver} 但未找到可用的 Windows 更新包"
+        ))
     } else {
-        Ok(CheckOutcome::UpdateAvailable(info))
+        Ok(CheckOutcome::UpdateAvailable(Box::new(info)))
     }
 }
 
@@ -273,7 +337,7 @@ pub fn check_for_updates(cfg: &AppConfig) -> Result<CheckOutcome, String> {
                         .ok()
                         .and_then(|r| read_http_string_capped(r, 256 * 1024).ok())
                         .and_then(|txt| match parse_version_json(&txt, APP_VERSION) {
-                            Ok(CheckOutcome::UpdateAvailable(i)) => Some(i),
+                            Ok(CheckOutcome::UpdateAvailable(i)) => Some(*i),
                             _ => None,
                         })
                         .unwrap_or_else(|| {
@@ -291,6 +355,7 @@ pub fn check_for_updates(cfg: &AppConfig) -> Result<CheckOutcome, String> {
                                 size_bytes: 0,
                                 download_url,
                                 has_update: true,
+                                sha256: String::new(),
                             }
                         });
                     if info.release_notes.trim().is_empty() {
@@ -301,7 +366,7 @@ pub fn check_for_updates(cfg: &AppConfig) -> Result<CheckOutcome, String> {
                             );
                         }
                     }
-                    return Ok(CheckOutcome::UpdateAvailable(info));
+                    return Ok(CheckOutcome::UpdateAvailable(Box::new(info)));
                 }
                 None => format!("未能从重定向 URL 解析版本标签: {final_url}"),
             }
@@ -342,9 +407,7 @@ pub fn check_for_updates(cfg: &AppConfig) -> Result<CheckOutcome, String> {
 
     // Tier 3: GitHub REST API fallback
     check_via_github_api(cfg).map_err(|tier3_err| {
-        format!(
-            "检查更新失败（已尝试 3 条通道）：\n1) {tier1_err}\n2) {tier2_err}\n3) {tier3_err}"
-        )
+        format!("检查更新失败（已尝试 3 条通道）：\n1) {tier1_err}\n2) {tier2_err}\n3) {tier3_err}")
     })
 }
 
@@ -359,6 +422,7 @@ fn validate_update_zip(zip_path: &Path) -> bool {
         return false;
     }
     let mut found_exe = false;
+    let mut declared_total = 0u64;
     for i in 0..archive.len() {
         let Ok(entry) = archive.by_index(i) else {
             return false;
@@ -366,11 +430,47 @@ fn validate_update_zip(zip_path: &Path) -> bool {
         if entry.enclosed_name().is_none() {
             return false;
         }
+        declared_total = declared_total.saturating_add(entry.size());
+        if declared_total > MAX_UPDATE_EXTRACTED_BYTES {
+            return false;
+        }
         if !entry.is_dir() && entry.size() > 0 && entry.name().eq_ignore_ascii_case("scrshot.exe") {
             found_exe = true;
         }
     }
     found_exe
+}
+
+pub(crate) fn normalize_sha256(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let s = s
+        .strip_prefix("sha256:")
+        .or_else(|| s.strip_prefix("SHA256:"))
+        .unwrap_or(s)
+        .trim()
+        .to_ascii_lowercase();
+    (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
+}
+
+pub(crate) fn sha256_file_hex(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Some(
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
 }
 
 pub fn download_update_zip<F>(
@@ -383,9 +483,12 @@ where
     F: FnMut(DownloadProgress),
 {
     let url = info.download_url.trim();
-    if url.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("未找到有效的更新包下载地址".into());
+    if !url.starts_with("https://") {
+        return Err("未找到有效的 HTTPS 更新包下载地址".into());
     }
+    let Some(expected_sha256) = normalize_sha256(&info.sha256) else {
+        return Err("更新元数据缺少有效的 SHA-256 校验值，已中止下载".into());
+    };
     let safe_ver = sanitize_filename_token(&info.version, "latest");
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -419,6 +522,13 @@ where
     if !validate_update_zip(&zip_path) {
         let _ = fs::remove_file(&zip_path);
         return Err("下载的更新包不完整或已损坏，请重试".into());
+    }
+    match sha256_file_hex(&zip_path) {
+        Some(actual) if actual == expected_sha256 => {}
+        _ => {
+            let _ = fs::remove_file(&zip_path);
+            return Err("更新包 SHA-256 校验失败，更新已中止".into());
+        }
     }
 
     on_progress(DownloadProgress {
@@ -508,14 +618,22 @@ pub(crate) fn generate_updater_batch_script() -> &'static str {
     )
 }
 
-pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32, force_elevate: bool) -> Result<(), String> {
+/// 非管理员升级入口：全程 asInvoker 运行，绝不弹出 UAC。
+/// 若当前安装目录普通用户不可写，明确提示使用官方按用户安装包升级。
+pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32) -> Result<(), String> {
+    if !check_install_dir_writable() {
+        return Err(
+            "当前安装目录普通用户不可写（如 Program Files），为避免请求管理员权限已中止覆盖升级。\n\
+             请点击上方「GitHub」链接下载安装版（按用户安装无需管理员），或使用便携版解压到可写目录。"
+                .into(),
+        );
+    }
     let app_dir_raw = exe_dir();
     let app_dir_str = app_dir_raw
         .to_string_lossy()
         .trim_end_matches(['\\', '/'])
         .to_string();
     let app_dir = PathBuf::from(&app_dir_str);
-    let need_elevate = force_elevate || !check_install_dir_writable();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -527,48 +645,8 @@ pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32, force_eleva
     fs::write(&bat_path, bat_content.as_bytes())
         .map_err(|e| format!("无法创建升级辅助脚本: {e}"))?;
 
-    if need_elevate {
-        #[cfg(windows)]
-        {
-            use windows::core::PCWSTR;
-            use windows::Win32::Foundation::ERROR_CANCELLED;
-            use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW};
-            use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
-
-            let params = format_updater_cmd_raw_arg(
-                &bat_path,
-                parent_pid,
-                zip_path,
-                &app_dir,
-                &extract_dir,
-            );
-            let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
-            let file_w: Vec<u16> = "cmd.exe\0".encode_utf16().collect();
-            let params_w: Vec<u16> = params.encode_utf16().chain(std::iter::once(0)).collect();
-            let mut sei = SHELLEXECUTEINFOW {
-                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-                fMask: SEE_MASK_FLAG_NO_UI,
-                lpVerb: PCWSTR(verb_w.as_ptr()),
-                lpFile: PCWSTR(file_w.as_ptr()),
-                lpParameters: PCWSTR(params_w.as_ptr()),
-                nShow: SW_HIDE.0,
-                ..Default::default()
-            };
-            let ok = unsafe { ShellExecuteExW(&mut sei) };
-            if ok.is_err() {
-                let _ = fs::remove_file(&bat_path);
-                let err = unsafe { windows::Win32::Foundation::GetLastError() };
-                return if err == ERROR_CANCELLED {
-                    Err("安装目录位于系统保护路径，需要管理员授权才能写入。\n您取消了管理员授权 (UAC)，更新未执行。".into())
-                } else {
-                    Err(format!("无法请求管理员授权执行升级脚本 (错误码 {})", err.0))
-                };
-            }
-            return Ok(());
-        }
-    }
-
-    let params = format_updater_cmd_raw_arg(&bat_path, parent_pid, zip_path, &app_dir, &extract_dir);
+    let params =
+        format_updater_cmd_raw_arg(&bat_path, parent_pid, zip_path, &app_dir, &extract_dir);
     let mut cmd = std::process::Command::new("cmd.exe");
     #[cfg(windows)]
     {
@@ -601,7 +679,10 @@ mod tests {
     fn test_compare_semver() {
         assert_eq!(compare_semver("1.3.2", "v2.0.0"), std::cmp::Ordering::Less);
         assert_eq!(compare_semver("v2.0.0", "2.0.0"), std::cmp::Ordering::Equal);
-        assert_eq!(compare_semver("2.1.0", "2.0.9"), std::cmp::Ordering::Greater);
+        assert_eq!(
+            compare_semver("2.1.0", "2.0.9"),
+            std::cmp::Ordering::Greater
+        );
     }
 
     #[test]
@@ -654,11 +735,15 @@ mod tests {
             Some("v2.0.0".into())
         );
         assert_eq!(
-            extract_tag_from_release_url("https://github.com/CnRuQi/Scrshot/releases/tag/v2.0.1/?ref=1"),
+            extract_tag_from_release_url(
+                "https://github.com/CnRuQi/Scrshot/releases/tag/v2.0.1/?ref=1"
+            ),
             Some("v2.0.1".into())
         );
         assert_eq!(
-            extract_tag_from_release_url("https://github.com/CnRuQi/Scrshot/releases/tag/v2.1.0#notes"),
+            extract_tag_from_release_url(
+                "https://github.com/CnRuQi/Scrshot/releases/tag/v2.1.0#notes"
+            ),
             Some("v2.1.0".into())
         );
         assert_eq!(
@@ -672,6 +757,32 @@ mod tests {
         assert!(parse_version_json("{not json", "2.0.0").is_err());
         assert!(parse_version_json("{}", "2.0.0").is_err());
         assert!(parse_version_json(r#"{"version":""}"#, "2.0.0").is_err());
+    }
+
+    #[test]
+    fn test_version_json_sha256_and_hash_helpers() {
+        let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(normalize_sha256(hash), Some(hash.to_string()));
+        assert_eq!(
+            normalize_sha256(&format!("sha256:{}", hash.to_ascii_uppercase())),
+            Some(hash.to_string())
+        );
+        assert_eq!(normalize_sha256("not-a-hash"), None);
+
+        let newer = format!(
+            r#"{{"version":"2.1.10","tagName":"v2.1.10","sizeBytes":10,"sha256":"sha256:{hash}"}}"#
+        );
+        match parse_version_json(&newer, "2.0.0") {
+            Ok(CheckOutcome::UpdateAvailable(info)) => assert_eq!(info.sha256, hash),
+            other => panic!("unexpected: {other:?}"),
+        }
+        let bad = r#"{"version":"2.1.10","sha256":"xyz"}"#;
+        assert!(parse_version_json(bad, "2.0.0").is_err());
+
+        let tmp = std::env::temp_dir().join(format!("scrshot_sha_{}.txt", std::process::id()));
+        std::fs::write(&tmp, b"abc").unwrap();
+        assert_eq!(sha256_file_hex(&tmp).as_deref(), Some(hash));
+        let _ = std::fs::remove_file(&tmp);
     }
 
     #[test]
@@ -691,6 +802,8 @@ mod tests {
         assert!(bat.contains("GEQ 8"));
         assert!(bat.contains("copy /Y"));
         assert!(!bat.to_ascii_lowercase().contains("taskkill /im"));
+        // Updater must never request administrator elevation.
+        assert!(!bat.to_ascii_lowercase().contains("runas"));
     }
 
     #[test]

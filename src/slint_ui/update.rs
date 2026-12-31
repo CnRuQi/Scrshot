@@ -5,7 +5,9 @@ use crate::core::downloader::DownloadPhase;
 use crate::core::ipc::{notify_daemon, WM_IPC_QUIT_FOR_UPDATE};
 use crate::core::theme::is_dark_mode;
 use crate::core::updater::{download_update_zip, execute_updater_and_restart, UpdateInfo};
-use crate::slint_ui::{arg_value, cli_theme_override, open_url_in_browser, run_window, TempFileGuard};
+use crate::slint_ui::{
+    arg_value, cli_theme_override, open_url_in_browser, run_window, TempFileGuard,
+};
 use crate::{Theme, UpdateWindow};
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -30,7 +32,8 @@ fn apply_download_cli_overrides(cfg: &mut AppConfig, args: &[String]) {
             cfg.proxy_port = port;
         }
     }
-    if let Some(threads) = arg_value(args, "--download-threads").and_then(|s| s.parse::<i32>().ok()) {
+    if let Some(threads) = arg_value(args, "--download-threads").and_then(|s| s.parse::<i32>().ok())
+    {
         cfg.download_threads =
             threads.clamp(MIN_DOWNLOAD_THREADS as i32, MAX_DOWNLOAD_THREADS as i32) as u8;
     }
@@ -74,6 +77,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             download_url: String::new(),
             has_update: false,
             published_at: String::new(),
+            sha256: String::new(),
         });
 
     let cfg = AppConfig::load();
@@ -87,9 +91,14 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let can_update = has_remote_ver && has_download_url;
 
     win.global::<Theme>().invoke_sync_palette(dark);
-    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
+    win.global::<Theme>()
+        .set_reduce_motion(crate::core::theme::detect_reduce_motion());
     win.set_current_version(APP_VERSION.into());
-    win.set_remote_version(if has_remote_ver { info.version.trim().into() } else { "".into() });
+    win.set_remote_version(if has_remote_ver {
+        info.version.trim().into()
+    } else {
+        "".into()
+    });
     win.set_can_update(can_update);
     win.set_asset_name(info.asset_name.clone().into());
     win.set_size_mb(format!("{:.1}", info.size_bytes as f64 / (1024.0 * 1024.0)).into());
@@ -142,7 +151,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         win.on_start_update(move || {
             if let Some(w) = weak.upgrade() {
                 if !has_download_url || !has_remote_ver {
-                    w.set_error_text("当前更新缺少有效下载链接，请前往 GitHub 发布页手动下载。".into());
+                    w.set_error_text(
+                        "当前更新缺少有效下载链接，请前往 GitHub 发布页手动下载。".into(),
+                    );
                     return;
                 }
                 w.set_error_text("".into());
@@ -286,9 +297,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                 .as_ref()
                 .map(|(p, _)| p.clone());
             let Some(zip_path) = zip_opt else { return };
-            match execute_updater_and_restart(&zip_path, parent_pid, false) {
+            match execute_updater_and_restart(&zip_path, parent_pid) {
                 Ok(()) => {
-                    if let Some((_, mut guard)) = dz.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    if let Some((_, mut guard)) =
+                        dz.lock().unwrap_or_else(|e| e.into_inner()).take()
+                    {
                         guard.disarm();
                     }
                     notify_daemon(&inst, WM_IPC_QUIT_FOR_UPDATE);
@@ -308,7 +321,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
 
     let rc = run_window(&win, dark, smoke_test);
     dl_seq.fetch_add(1, Ordering::SeqCst);
-    if let Some(flag) = active_cancel.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    if let Some(flag) = active_cancel
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
         flag.store(true, Ordering::Relaxed);
     }
     rc

@@ -14,8 +14,8 @@ use crate::core::translation::{
     translate_offline, translate_online,
 };
 use crate::slint_ui::{
-    arg_value, cli_theme_override, copy_handler, open_url_in_browser, rgba_to_slint_image, run_window,
-    TempFileGuard,
+    arg_value, cli_theme_override, copy_handler, open_url_in_browser, rgba_to_slint_image,
+    run_window, TempFileGuard,
 };
 use crate::{OcrBox, OcrWindow, Theme};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -27,9 +27,15 @@ use std::sync::{Arc, Mutex};
 
 fn set_engine_list(win: &OcrWindow, rapid_ok: bool) {
     let engines = if rapid_ok {
-        vec![SharedString::from("RapidOCR (离线)"), SharedString::from("Windows 原生")]
+        vec![
+            SharedString::from("RapidOCR (离线)"),
+            SharedString::from("Windows 原生"),
+        ]
     } else {
-        vec![SharedString::from("Windows 原生"), SharedString::from("RapidOCR (未安装)")]
+        vec![
+            SharedString::from("Windows 原生"),
+            SharedString::from("RapidOCR (未安装)"),
+        ]
     };
     win.set_engine_names(ModelRc::from(Rc::new(VecModel::from(engines))));
 }
@@ -44,7 +50,7 @@ fn apply_trans_badge(w: &OcrWindow, mode_idx: i32, offline_ready: bool) {
             w.set_trans_badge_ok(false);
         }
     } else {
-        w.set_trans_badge("国内通道".into());
+        w.set_trans_badge("在线直连".into());
         w.set_trans_badge_ok(true);
     }
 }
@@ -57,7 +63,11 @@ fn source_changed(w: &OcrWindow, text: &str) {
     // Keep an editable translation intact, but retire any pending result for the old source.
     w.set_is_translating(false);
     w.set_trans_error("".into());
-    let hint = if w.get_translated_text().is_empty() { "" } else { "原文已更新，请重新翻译" };
+    let hint = if w.get_translated_text().is_empty() {
+        ""
+    } else {
+        "原文已更新，请重新翻译"
+    };
     w.set_trans_elapsed(hint.into());
 }
 
@@ -88,7 +98,11 @@ fn apply_ocr_result(
         w.set_ocr_error("".into());
         w.set_ocr_error_action_label("".into());
         *raw_slot.lock().unwrap_or_else(|e| e.into_inner()) = res.full_text.as_str().into();
-        let formatted = format_ocr_text(&res.full_text, w.get_merge_paragraphs(), w.get_remove_spaces());
+        let formatted = format_ocr_text(
+            &res.full_text,
+            w.get_merge_paragraphs(),
+            w.get_remove_spaces(),
+        );
         w.set_recognized_text(formatted.as_str().into());
         source_changed(w, &formatted);
         let sniff = sniff_fund(&formatted);
@@ -138,10 +152,15 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         return 1;
     };
     win.global::<Theme>().invoke_sync_palette(dark);
-    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
+    win.global::<Theme>()
+        .set_reduce_motion(crate::core::theme::detect_reduce_motion());
 
     let rapid_ok = is_rapidocr_ready();
-    let win_ocr_ok = if smoke_test { true } else { is_windows_ocr_ready() };
+    let win_ocr_ok = if smoke_test {
+        true
+    } else {
+        is_windows_ocr_ready()
+    };
     let rapid_state = Arc::new(AtomicBool::new(rapid_ok));
     set_engine_list(&win, rapid_ok);
     let init_eng = select_ocr_engine(&cfg.ocr_preferred_engine, rapid_ok, win_ocr_ok);
@@ -149,7 +168,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         cfg.ocr_preferred_engine = "RapidOCR".into();
         let _ = cfg.save();
     }
-    win.set_engine_index(if rapid_ok && init_eng == "WindowsMedia" { 1 } else { 0 });
+    win.set_engine_index(if rapid_ok && init_eng == "WindowsMedia" {
+        1
+    } else {
+        0
+    });
 
     let pairs: Vec<SharedString> = language_pairs()
         .iter()
@@ -173,7 +196,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let exe_trans_ready = is_offline_translation_exe_ready();
     let trans_offline_state = Arc::new(AtomicBool::new(exe_trans_ready));
     let user_touched_trans_mode = Arc::new(AtomicBool::new(false));
-    let init_trans_idx = if cfg.translation_preferred_mode == "Offline" && exe_trans_ready { 1 } else { 0 };
+    let init_trans_idx = if cfg.translation_preferred_mode == "Offline" && exe_trans_ready {
+        1
+    } else {
+        0
+    };
     win.set_trans_mode_index(init_trans_idx);
     apply_trans_badge(&win, init_trans_idx, exe_trans_ready);
 
@@ -212,10 +239,18 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let fund_c = fund_code.clone();
         let seq_c = req_seq.clone();
         let rapid_c = rapid_state.clone();
-        move |w_weak: slint::Weak<OcrWindow>, engine_key: String, force_refresh: bool, allow_fallback: bool| {
+        move |w_weak: slint::Weak<OcrWindow>,
+              engine_key: String,
+              force_refresh: bool,
+              allow_fallback: bool| {
             let my_seq = seq_c.fetch_add(1, Ordering::SeqCst) + 1;
             if !force_refresh {
-                if let Some(hit) = cache_c.lock().unwrap_or_else(|e| e.into_inner()).get(&engine_key).cloned() {
+                if let Some(hit) = cache_c
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&engine_key)
+                    .cloned()
+                {
                     if let Some(w) = w_weak.upgrade() {
                         apply_ocr_result(&w, &hit, &engine_key, &raw_c, &fund_c);
                     }
@@ -253,7 +288,8 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                             used = fb_used;
                         }
                     } else if engine_key == "RapidOCR" && is_windows_ocr_ready() {
-                        let (fb, fb_used) = recognize_with_engine("WindowsMedia", &bgra, iw, ih, dpr);
+                        let (fb, fb_used) =
+                            recognize_with_engine("WindowsMedia", &bgra, iw, ih, dpr);
                         if fb.success {
                             res = fb;
                             used = fb_used;
@@ -261,7 +297,10 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                     }
                 }
                 if res.success {
-                    cache_t.lock().unwrap_or_else(|e| e.into_inner()).insert(used.clone(), res.clone());
+                    cache_t
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(used.clone(), res.clone());
                 }
                 if seq_t.load(Ordering::SeqCst) != my_seq {
                     return;
@@ -278,7 +317,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                             if prev_ready != now_ready {
                                 set_engine_list(&w, now_ready);
                             }
-                            w.set_engine_index(if now_ready && used == "WindowsMedia" { 1 } else { 0 });
+                            w.set_engine_index(if now_ready && used == "WindowsMedia" {
+                                1
+                            } else {
+                                0
+                            });
                         }
                         apply_ocr_result(&w, &res, &used, &raw_t, &fund_t);
                     }
@@ -291,7 +334,8 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         launch_ocr(win.as_weak(), init_eng.to_string(), false, true);
     } else if smoke_test {
         win.set_is_ocr_loading(false);
-        let text: SharedString = format!("Scrshot v{} OCR 烟雾测试", crate::core::config::APP_VERSION).into();
+        let text: SharedString =
+            format!("Scrshot v{} OCR 烟雾测试", crate::core::config::APP_VERSION).into();
         *current_raw.lock().unwrap_or_else(|e| e.into_inner()) = text.clone();
         source_changed(&win, &text);
         win.set_recognized_text(text);
@@ -355,7 +399,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             }
             let safe_idx = w.get_engine_index().max(0);
             let key = if now_ready {
-                if safe_idx == 0 { "RapidOCR" } else { "WindowsMedia" }
+                if safe_idx == 0 {
+                    "RapidOCR"
+                } else {
+                    "WindowsMedia"
+                }
             } else {
                 "WindowsMedia"
             };
@@ -402,7 +450,10 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let weak = win.as_weak();
         win.on_format_changed(move |merge, strip| {
             let Some(w) = weak.upgrade() else { return };
-            let source = current_raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let source = current_raw
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             if w.get_is_ocr_loading() || source.is_empty() {
                 return;
             }
@@ -422,7 +473,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             touched.store(true, Ordering::Release);
             let safe_idx = idx.max(0);
             let mut c = AppConfig::load();
-            c.translation_preferred_mode = if safe_idx == 1 { "Offline".into() } else { "Online".into() };
+            c.translation_preferred_mode = if safe_idx == 1 {
+                "Offline".into()
+            } else {
+                "Online".into()
+            };
             let _ = c.save();
             let exe_ok = is_offline_translation_exe_ready();
             let cached_ok = exe_ok || trans_st.load(Ordering::Acquire);
@@ -459,7 +514,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             }
             let pairs_slice = language_pairs();
             let pair_idx = w.get_lang_pair_index().max(0) as usize;
-            let Some(&(src_l, tgt_l, _)) = pairs_slice.get(pair_idx).or_else(|| pairs_slice.first()) else {
+            let Some(&(src_l, tgt_l, _)) =
+                pairs_slice.get(pair_idx).or_else(|| pairs_slice.first())
+            else {
                 w.set_trans_error("无可用语言对配置".into());
                 return;
             };
@@ -500,7 +557,13 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                     }
                     if res.success {
                         w.set_translated_text(res.translated_text.into());
-                        w.set_trans_elapsed(format!("{} · {} ms", res.engine_name, res.elapsed_ms).into());
+                        if res.already_target {
+                            w.set_trans_elapsed(res.engine_name.into());
+                        } else {
+                            w.set_trans_elapsed(
+                                format!("{} · {} ms", res.engine_name, res.elapsed_ms).into(),
+                            );
+                        }
                     } else {
                         w.set_trans_error(format!("翻译失败：{}", res.error_message).into());
                         w.set_trans_elapsed("".into());
@@ -529,7 +592,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             let code = fc.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if !code.is_empty() {
                 let _ = set_clipboard_text(&code);
-                open_url_in_browser(&format!("https://www.baidu.com/s?wd={code}%E5%9F%BA%E9%87%91"));
+                open_url_in_browser(&format!(
+                    "https://www.baidu.com/s?wd={code}%E5%9F%BA%E9%87%91"
+                ));
             }
         });
     }

@@ -65,7 +65,8 @@ pub(crate) fn attach_plugins_tab(
     cfg_provider: Rc<dyn Fn() -> AppConfig>,
 ) -> Arc<dyn Fn() + Send + Sync> {
     let state: Arc<Mutex<Vec<PluginInfo>>> = Arc::default();
-    let cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
     let cancel_all = {
         let cn = cancels.clone();
         Arc::new(move || {
@@ -103,14 +104,19 @@ pub(crate) fn attach_plugins_tab(
         win.on_plugin_refresh_clicked(move || {
             let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
             for p in g.iter_mut() {
-                if !matches!(p.status, PluginStatus::Downloading | PluginStatus::Extracting) {
+                if !matches!(
+                    p.status,
+                    PluginStatus::Downloading | PluginStatus::Extracting
+                ) {
                     refresh_single_status(p);
                 }
             }
             if let Some(w) = weak.upgrade() {
                 let q = w.get_plugin_search_text().to_string();
                 let cat = w.get_plugin_selected_category().to_string();
-                w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
+                w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(
+                    &g, &q, &cat,
+                )))));
                 w.set_plugin_toast_is_error(false);
                 w.set_plugin_toast_msg("已刷新本地插件状态".into());
             }
@@ -139,7 +145,10 @@ pub(crate) fn attach_plugins_tab(
                 let snap = {
                     let mut g = st_t.lock().unwrap_or_else(|e| e.into_inner());
                     for p in g.iter_mut() {
-                        if !matches!(p.status, PluginStatus::Downloading | PluginStatus::Extracting) {
+                        if !matches!(
+                            p.status,
+                            PluginStatus::Downloading | PluginStatus::Extracting
+                        ) {
                             refresh_single_status(p);
                         }
                     }
@@ -183,7 +192,10 @@ pub(crate) fn attach_plugins_tab(
                 let mut g = st.lock().unwrap_or_else(|e| e.into_inner());
                 let p = g.iter_mut().find(|p| p.id == id);
                 if let Some(info) = p {
-                    if matches!(info.status, PluginStatus::Downloading | PluginStatus::Extracting) {
+                    if matches!(
+                        info.status,
+                        PluginStatus::Downloading | PluginStatus::Extracting
+                    ) {
                         return;
                     }
                     info.status = PluginStatus::Downloading;
@@ -193,7 +205,9 @@ pub(crate) fn attach_plugins_tab(
                     if let Some(w) = weak.upgrade() {
                         let q = w.get_plugin_search_text().to_string();
                         let cat = w.get_plugin_selected_category().to_string();
-                        w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
+                        w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(
+                            &g, &q, &cat,
+                        )))));
                     }
                     Some(cloned)
                 } else {
@@ -312,7 +326,9 @@ pub(crate) fn attach_plugins_tab(
             if let Some(w) = weak.upgrade() {
                 let q = w.get_plugin_search_text().to_string();
                 let cat = w.get_plugin_selected_category().to_string();
-                w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(&g, &q, &cat)))));
+                w.set_plugins(ModelRc::from(Rc::new(VecModel::from(build_rows(
+                    &g, &q, &cat,
+                )))));
                 match (&res, still_installed) {
                     (Err(e), _) => {
                         w.set_plugin_toast_is_error(true);
@@ -320,7 +336,9 @@ pub(crate) fn attach_plugins_tab(
                     }
                     (Ok(()), true) => {
                         w.set_plugin_toast_is_error(true);
-                        w.set_plugin_toast_msg("卸载未完全清除（插件文件可能仍被占用），请关闭相关窗口后重试".into());
+                        w.set_plugin_toast_msg(
+                            "卸载未完全清除（插件文件可能仍被占用），请关闭相关窗口后重试".into(),
+                        );
                     }
                     (Ok(()), false) => {
                         w.set_plugin_toast_is_error(false);

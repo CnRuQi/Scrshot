@@ -59,24 +59,48 @@ pub fn start_gif_recorder(capture_rect: RectI) {
     }
     let mon = monitor_at_rect(norm);
     let scale = mon.as_ref().map_or(1.0, |m| m.scale()) as f32;
-    let work = mon.map(|m| m.work_rect).unwrap_or(RectI::new(0, 0, 1920, 1080));
+    let work = mon
+        .map(|m| m.work_rect)
+        .unwrap_or(RectI::new(0, 0, 1920, 1080));
     let dark = current_is_dark();
 
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let out_cls: Vec<u16> = "ScrshotGifOutline\0".encode_utf16().collect();
     let bar_cls: Vec<u16> = "ScrshotGifBar\0".encode_utf16().collect();
     unsafe {
-        let _ = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(gif_outline_proc), hInstance: hinst.into(), lpszClassName: PCWSTR(out_cls.as_ptr()), ..Default::default() });
-        let _ = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(gif_bar_proc), hInstance: hinst.into(), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), lpszClassName: PCWSTR(bar_cls.as_ptr()), ..Default::default() });
+        let _ = RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(gif_outline_proc),
+            hInstance: hinst.into(),
+            lpszClassName: PCWSTR(out_cls.as_ptr()),
+            ..Default::default()
+        });
+        let _ = RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(gif_bar_proc),
+            hInstance: hinst.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: PCWSTR(bar_cls.as_ptr()),
+            ..Default::default()
+        });
     }
 
     let Ok(outline_hwnd) = (unsafe {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
-            PCWSTR(out_cls.as_ptr()), PCWSTR(out_cls.as_ptr()), WS_POPUP,
-            norm.x - 4, norm.y - 4, norm.w + 8, norm.h + 8, None, None, Some(hinst.into()), None,
+            PCWSTR(out_cls.as_ptr()),
+            PCWSTR(out_cls.as_ptr()),
+            WS_POPUP,
+            norm.x - 4,
+            norm.y - 4,
+            norm.w + 8,
+            norm.h + 8,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
         )
-    }) else { return };
+    }) else {
+        return;
+    };
 
     let bar_w = (380.0 * scale).round() as i32 + SHADOW_M * 2;
     let bar_h = (40.0 * scale).round() as i32 + SHADOW_M * 2;
@@ -91,16 +115,30 @@ pub fn start_gif_recorder(capture_rect: RectI) {
     let Ok(bar_hwnd) = (unsafe {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            PCWSTR(bar_cls.as_ptr()), PCWSTR(bar_cls.as_ptr()), WS_POPUP,
-            bx, by, bar_w, bar_h, None, None, Some(hinst.into()), None,
+            PCWSTR(bar_cls.as_ptr()),
+            PCWSTR(bar_cls.as_ptr()),
+            WS_POPUP,
+            bx,
+            by,
+            bar_w,
+            bar_h,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
         )
     }) else {
-        unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(outline_hwnd); }
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(outline_hwnd);
+        }
         return;
     };
 
     unsafe {
-        let _ = SetWindowDisplayAffinity(outline_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
+        let _ = SetWindowDisplayAffinity(
+            outline_hwnd,
+            WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE),
+        );
         let _ = SetWindowDisplayAffinity(bar_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
         let _ = RegisterHotKey(Some(bar_hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
     }
@@ -135,7 +173,15 @@ pub fn start_gif_recorder(capture_rect: RectI) {
         });
     }
 
-    render_gif_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4, false, dark);
+    render_gif_outline(
+        outline_hwnd,
+        norm.w + 8,
+        norm.h + 8,
+        norm.x - 4,
+        norm.y - 4,
+        false,
+        dark,
+    );
     render_gif_bar(bar_hwnd, bx, by);
     unsafe {
         let _ = ShowWindow(outline_hwnd, SW_SHOWNOACTIVATE);
@@ -162,7 +208,15 @@ pub fn stop_gif_recorder() {
 }
 
 #[cfg(windows)]
-fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32, recording: bool, dark: bool) {
+fn render_gif_outline(
+    hwnd: windows::Win32::Foundation::HWND,
+    w: i32,
+    h: i32,
+    x: i32,
+    y: i32,
+    recording: bool,
+    dark: bool,
+) {
     use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
@@ -173,7 +227,10 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
     if w <= 0 || h <= 0 {
         return;
     }
-    let Some(buf_len) = (w as usize).checked_mul(h as usize).and_then(|v| v.checked_mul(4)) else {
+    let Some(buf_len) = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|v| v.checked_mul(4))
+    else {
         return;
     };
     let pal = palette_for(dark);
@@ -187,7 +244,13 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
         for px in 0..w as usize {
             let on_tb = py < 2 || py >= h as usize - 2;
             let on_lr = px < 2 || px >= w as usize - 2;
-            let dash = if on_tb { (px / 6) % 2 == 0 } else if on_lr { (py / 6) % 2 == 0 } else { false };
+            let dash = if on_tb {
+                (px / 6) % 2 == 0
+            } else if on_lr {
+                (py / 6) % 2 == 0
+            } else {
+                false
+            };
             if dash {
                 let i = (py * w as usize + px) * 4;
                 buf[i] = cb;
@@ -202,7 +265,18 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
         if dc.is_invalid() {
             return;
         }
-        let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
         if let Ok(hbm) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
             if !bits.is_null() {
@@ -211,8 +285,23 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
                 let dst = POINT { x, y };
                 let src = POINT { x: 0, y: 0 };
                 let sz = SIZE { cx: w, cy: h };
-                let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                let _ = UpdateLayeredWindow(hwnd, None, Some(&dst), Some(&sz), Some(dc), Some(&src), COLORREF(0), Some(&bf), ULW_ALPHA);
+                let bf = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let _ = UpdateLayeredWindow(
+                    hwnd,
+                    None,
+                    Some(&dst),
+                    Some(&sz),
+                    Some(dc),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&bf),
+                    ULW_ALPHA,
+                );
                 SelectObject(dc, old);
             }
             let _ = DeleteObject(hbm.into());
@@ -223,10 +312,12 @@ fn render_gif_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x:
 
 #[cfg(windows)]
 fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
+    use crate::native_ui::annotations::{d2d_color, with_d2d_dw};
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{COLORREF, POINT, RECT, SIZE};
-    use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F};
-    use windows_numerics::Vector2;
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_RECT_F,
+    };
     use windows::Win32::Graphics::Direct2D::{
         D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_RENDER_TARGET_PROPERTIES,
         D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
@@ -242,13 +333,26 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
         AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
-    use crate::native_ui::annotations::{d2d_color, with_d2d_dw};
+    use windows_numerics::Vector2;
 
     let info = {
         let g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(s) = g.as_ref() else { return };
         let secs = s.started_at.map_or(0, |t| t.elapsed().as_secs());
-        (s.bar_w, s.bar_h, s.action_rect, s.cancel_rect, s.hover_btn, s.pressed_btn, s.recording, secs, s.frames.len(), s.capture_rect, s.scale, s.dark)
+        (
+            s.bar_w,
+            s.bar_h,
+            s.action_rect,
+            s.cancel_rect,
+            s.hover_btn,
+            s.pressed_btn,
+            s.recording,
+            secs,
+            s.frames.len(),
+            s.capture_rect,
+            s.scale,
+            s.dark,
+        )
     };
     let (w, h, ar, cr, hover, pressed, rec, secs, nf, cap_r, sc, dark) = info;
     if w <= 0 || h <= 0 {
@@ -261,19 +365,50 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
         if dc.is_invalid() {
             return;
         }
-        let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
         if let Ok(hbm) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
             if !bits.is_null() {
                 let old = SelectObject(dc, hbm.into());
                 let drawn = with_d2d_dw(|d2d, dw| {
-                    let rtp = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, usage: D2D1_RENDER_TARGET_USAGE_NONE, ..Default::default() };
+                    let rtp = D2D1_RENDER_TARGET_PROPERTIES {
+                        r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                        ..Default::default()
+                    };
                     if let Ok(rt) = d2d.CreateDCRenderTarget(&rtp) {
-                        let rc = RECT { left: 0, top: 0, right: w, bottom: h };
+                        let rc = RECT {
+                            left: 0,
+                            top: 0,
+                            right: w,
+                            bottom: h,
+                        };
                         if rt.BindDC(dc, &rc).is_ok() {
                             rt.BeginDraw();
                             rt.Clear(Some(&d2d_color(0, 0.0)));
-                            let pr = D2D_RECT_F { left: SHADOW_M as f32, top: SHADOW_M as f32, right: (w - SHADOW_M) as f32, bottom: (h - SHADOW_M) as f32 };
+                            let pr = D2D_RECT_F {
+                                left: SHADOW_M as f32,
+                                top: SHADOW_M as f32,
+                                right: (w - SHADOW_M) as f32,
+                                bottom: (h - SHADOW_M) as f32,
+                            };
                             let rad = (18.0 * sc).min((pr.bottom - pr.top) * 0.5);
                             let btn_rad = (11.0 * sc).min((ar.h as f32) * 0.5);
                             for r in (1..=3).rev() {
@@ -281,28 +416,66 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                 let a = (if dark { 0.14 } else { 0.08 }) * ratio;
                                 if let Ok(sb) = rt.CreateSolidColorBrush(&d2d_color(0, a), None) {
                                     let rf = r as f32 * 1.4;
-                                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
+                                    rt.FillRoundedRectangle(
+                                        &D2D1_ROUNDED_RECT {
+                                            rect: D2D_RECT_F {
+                                                left: pr.left - rf,
+                                                top: pr.top - rf * 0.5 + 1.5 * sc,
+                                                right: pr.right + rf,
+                                                bottom: pr.bottom + rf + 1.5 * sc,
+                                            },
+                                            radiusX: rad + rf * 0.5,
+                                            radiusY: rad + rf * 0.5,
+                                        },
+                                        &sb,
+                                    );
                                 }
                             }
                             if let (Ok(bg), Ok(bd), Ok(hl)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
-                                rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }), None),
+                                rt.CreateSolidColorBrush(
+                                    &d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }),
+                                    None,
+                                ),
                             ) {
-                                let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
+                                let rr = D2D1_ROUNDED_RECT {
+                                    rect: pr,
+                                    radiusX: rad,
+                                    radiusY: rad,
+                                };
                                 rt.FillRoundedRectangle(&rr, &bg);
                                 rt.DrawLine(
-                                    Vector2 { X: pr.left + rad, Y: pr.top + 1.0 },
-                                    Vector2 { X: pr.right - rad, Y: pr.top + 1.0 },
+                                    Vector2 {
+                                        X: pr.left + rad,
+                                        Y: pr.top + 1.0,
+                                    },
+                                    Vector2 {
+                                        X: pr.right - rad,
+                                        Y: pr.top + 1.0,
+                                    },
                                     &hl,
                                     1.0,
                                     None,
                                 );
                                 rt.DrawRoundedRectangle(&rr, &bd, 1.0, None);
                             }
-                            if let Ok(db) = rt.CreateSolidColorBrush(&d2d_color(if rec { pal.danger } else { pal.warning }, 1.0), None) {
+                            if let Ok(db) = rt.CreateSolidColorBrush(
+                                &d2d_color(if rec { pal.danger } else { pal.warning }, 1.0),
+                                None,
+                            ) {
                                 let cy = (pr.top + pr.bottom) * 0.5;
-                                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: pr.left + 16.0 * sc, Y: cy }, radiusX: 4.5 * sc, radiusY: 4.5 * sc }, &db);
+                                rt.FillEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: Vector2 {
+                                            X: pr.left + 16.0 * sc,
+                                            Y: cy,
+                                        },
+                                        radiusX: 4.5 * sc,
+                                        radiusY: 4.5 * sc,
+                                    },
+                                    &db,
+                                );
                             }
                             let fam: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
                             let loc: Vec<u16> = "zh-CN\0".encode_utf16().collect();
@@ -312,44 +485,144 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                 format!("录制区域: {}×{}", cap_r.w, cap_r.h)
                             };
                             if let (Ok(tf), Ok(tb)) = (
-                                dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0 * sc, PCWSTR(loc.as_ptr())),
+                                dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    12.0 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
                             ) {
                                 let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                                 let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                 let sw: Vec<u16> = status.encode_utf16().collect();
-                                rt.DrawText(&sw, &tf, &D2D_RECT_F { left: pr.left + 28.0 * sc, top: pr.top, right: ar.x as f32 - 6.0 * sc, bottom: pr.bottom }, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                rt.DrawText(
+                                    &sw,
+                                    &tf,
+                                    &D2D_RECT_F {
+                                        left: pr.left + 28.0 * sc,
+                                        top: pr.top,
+                                        right: ar.x as f32 - 6.0 * sc,
+                                        bottom: pr.bottom,
+                                    },
+                                    &tb,
+                                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                    DWRITE_MEASURING_MODE_NATURAL,
+                                );
                             }
                             let (act_bg, act_txt) = if rec {
-                                (if pressed == 1 && hover == 1 { pal.primary_pressed } else if hover == 1 { pal.primary_hover } else { pal.primary }, "停止并保存")
+                                (
+                                    if pressed == 1 && hover == 1 {
+                                        pal.primary_pressed
+                                    } else if hover == 1 {
+                                        pal.primary_hover
+                                    } else {
+                                        pal.primary
+                                    },
+                                    "停止并保存",
+                                )
                             } else {
-                                (if pressed == 1 && hover == 1 { pal.danger_pressed } else if hover == 1 { pal.danger_hover } else { pal.danger }, "开始录制")
+                                (
+                                    if pressed == 1 && hover == 1 {
+                                        pal.danger_pressed
+                                    } else if hover == 1 {
+                                        pal.danger_hover
+                                    } else {
+                                        pal.danger
+                                    },
+                                    "开始录制",
+                                )
                             };
-                            if let (Ok(ab), Ok(wb)) = (rt.CreateSolidColorBrush(&d2d_color(act_bg, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, 1.0), None)) {
-                                let br = D2D_RECT_F { left: ar.x as f32, top: ar.y as f32, right: ar.right() as f32, bottom: ar.bottom() as f32 };
-                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: btn_rad, radiusY: btn_rad }, &ab);
-                                if let Ok(bf) = dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 11.5 * sc, PCWSTR(loc.as_ptr())) {
+                            if let (Ok(ab), Ok(wb)) = (
+                                rt.CreateSolidColorBrush(&d2d_color(act_bg, 1.0), None),
+                                rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, 1.0), None),
+                            ) {
+                                let br = D2D_RECT_F {
+                                    left: ar.x as f32,
+                                    top: ar.y as f32,
+                                    right: ar.right() as f32,
+                                    bottom: ar.bottom() as f32,
+                                };
+                                rt.FillRoundedRectangle(
+                                    &D2D1_ROUNDED_RECT {
+                                        rect: br,
+                                        radiusX: btn_rad,
+                                        radiusY: btn_rad,
+                                    },
+                                    &ab,
+                                );
+                                if let Ok(bf) = dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    11.5 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ) {
                                     let _ = bf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                                    let _ = bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                                    let _ =
+                                        bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                     let tw: Vec<u16> = act_txt.encode_utf16().collect();
-                                    rt.DrawText(&tw, &bf, &br, &wb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                    rt.DrawText(
+                                        &tw,
+                                        &bf,
+                                        &br,
+                                        &wb,
+                                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                        DWRITE_MEASURING_MODE_NATURAL,
+                                    );
                                 }
                             }
-                            let cancel_bg = if pressed == 2 && hover == 2 { pal.control_pressed } else if hover == 2 { pal.control_hover } else { pal.control };
+                            let cancel_bg = if pressed == 2 && hover == 2 {
+                                pal.control_pressed
+                            } else if hover == 2 {
+                                pal.control_hover
+                            } else {
+                                pal.control
+                            };
                             if let (Ok(cb), Ok(cbd), Ok(tb)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(cancel_bg, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
                             ) {
-                                let br = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
-                                let crr = D2D1_ROUNDED_RECT { rect: br, radiusX: btn_rad, radiusY: btn_rad };
+                                let br = D2D_RECT_F {
+                                    left: cr.x as f32,
+                                    top: cr.y as f32,
+                                    right: cr.right() as f32,
+                                    bottom: cr.bottom() as f32,
+                                };
+                                let crr = D2D1_ROUNDED_RECT {
+                                    rect: br,
+                                    radiusX: btn_rad,
+                                    radiusY: btn_rad,
+                                };
                                 rt.FillRoundedRectangle(&crr, &cb);
                                 rt.DrawRoundedRectangle(&crr, &cbd, 1.0, None);
-                                if let Ok(bf) = dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 11.5 * sc, PCWSTR(loc.as_ptr())) {
+                                if let Ok(bf) = dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    11.5 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ) {
                                     let _ = bf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                                    let _ = bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                                    let _ =
+                                        bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                     let tw: Vec<u16> = "取消".encode_utf16().collect();
-                                    rt.DrawText(&tw, &bf, &br, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                    rt.DrawText(
+                                        &tw,
+                                        &bf,
+                                        &br,
+                                        &tb,
+                                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                        DWRITE_MEASURING_MODE_NATURAL,
+                                    );
                                 }
                             }
                             let _ = rt.EndDraw(None, None);
@@ -362,8 +635,23 @@ fn render_gif_bar(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                     let dst = POINT { x, y };
                     let src = POINT { x: 0, y: 0 };
                     let sz = SIZE { cx: w, cy: h };
-                    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                    let _ = UpdateLayeredWindow(hwnd, None, Some(&dst), Some(&sz), Some(dc), Some(&src), COLORREF(0), Some(&bf), ULW_ALPHA);
+                    let bf = BLENDFUNCTION {
+                        BlendOp: AC_SRC_OVER as u8,
+                        BlendFlags: 0,
+                        SourceConstantAlpha: 255,
+                        AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    let _ = UpdateLayeredWindow(
+                        hwnd,
+                        None,
+                        Some(&dst),
+                        Some(&sz),
+                        Some(dc),
+                        Some(&src),
+                        COLORREF(0),
+                        Some(&bf),
+                        ULW_ALPHA,
+                    );
                 }
                 SelectObject(dc, old);
             }
@@ -397,7 +685,10 @@ fn finalize_and_save_gif() {
         return;
     }
 
-    let default_name = format!("Scrshot_Record_{}.gif", Local::now().format("%Y%m%d_%H%M%S"));
+    let default_name = format!(
+        "Scrshot_Record_{}.gif",
+        Local::now().format("%Y%m%d_%H%M%S")
+    );
     let cfg = AppConfig::load();
     let (target_path, auto_saved) = if is_auto_save_enabled(&cfg) {
         (Some(build_unique_save_path(&cfg, &default_name)), true)
@@ -424,7 +715,10 @@ fn finalize_and_save_gif() {
     let fw = s.frame_w as u16;
     let fh = s.frame_h as u16;
     let count = frames.len();
-    show_save_toast("正在编码保存 GIF", &format!("共 {count} 帧，完成后自动提示"));
+    show_save_toast(
+        "正在编码保存 GIF",
+        &format!("共 {count} 帧，完成后自动提示"),
+    );
     std::thread::spawn(move || {
         match save_multi_frame_gif(&frames, fw, fh, 10, &path) {
             Ok(()) => {
@@ -482,7 +776,9 @@ unsafe extern "system" fn gif_bar_proc(
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let over_btn = {
                     let g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                    g.as_ref().is_some_and(|s| s.action_rect.contains(pt.x, pt.y) || s.cancel_rect.contains(pt.x, pt.y))
+                    g.as_ref().is_some_and(|s| {
+                        s.action_rect.contains(pt.x, pt.y) || s.cancel_rect.contains(pt.x, pt.y)
+                    })
                 };
                 if let Ok(cur) = LoadCursorW(None, if over_btn { IDC_HAND } else { IDC_ARROW }) {
                     SetCursor(Some(cur));
@@ -499,8 +795,15 @@ unsafe extern "system" fn gif_bar_proc(
             let changed = {
                 let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    if s.pressed_btn != 0 { s.pressed_btn = 0; true } else { false }
-                } else { false }
+                    if s.pressed_btn != 0 {
+                        s.pressed_btn = 0;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -520,20 +823,36 @@ unsafe extern "system" fn gif_bar_proc(
                 }
             };
             if let Some(s) = taken {
-                let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(HWND(s.bar_hwnd as _)), TIMER_GIF);
-                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(HWND(s.outline_hwnd as _));
+                let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                    Some(HWND(s.bar_hwnd as _)),
+                    TIMER_GIF,
+                );
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(HWND(
+                    s.outline_hwnd as _,
+                ));
                 trim_working_set();
             }
             LRESULT(0)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_GIF {
-                let rect_opt = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|s| s.recording).map(|s| s.capture_rect);
+                let rect_opt = GIF_STATE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .filter(|s| s.recording)
+                    .map(|s| s.capture_rect);
                 if let Some(rect) = rect_opt {
                     let frame = capture_rect_physical(rect);
                     let hit_limit = if frame.is_valid() {
-                        let expected = frame.width.checked_mul(frame.height).and_then(|v| v.checked_mul(4));
-                        if expected.is_some_and(|e| frame.bgra.len() >= e) && frame.width <= u16::MAX as usize && frame.height <= u16::MAX as usize {
+                        let expected = frame
+                            .width
+                            .checked_mul(frame.height)
+                            .and_then(|v| v.checked_mul(4));
+                        if expected.is_some_and(|e| frame.bgra.len() >= e)
+                            && frame.width <= u16::MAX as usize
+                            && frame.height <= u16::MAX as usize
+                        {
                             let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                             if let Some(s) = g.as_mut() {
                                 if s.frame_w == 0 {
@@ -553,9 +872,15 @@ unsafe extern "system" fn gif_bar_proc(
                                     }
                                 }
                                 s.frames.len() >= MAX_FRAMES || s.total_bytes >= MAX_GIF_BYTES
-                            } else { false }
-                        } else { false }
-                    } else { false };
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
                     if hit_limit {
                         finalize_and_save_gif();
                     } else {
@@ -580,9 +905,22 @@ unsafe extern "system" fn gif_bar_proc(
             let changed = {
                 let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    let h = if s.action_rect.contains(mx, my) { 1 } else if s.cancel_rect.contains(mx, my) { 2 } else { 0 };
-                    if h != s.hover_btn { s.hover_btn = h; true } else { false }
-                } else { false }
+                    let h = if s.action_rect.contains(mx, my) {
+                        1
+                    } else if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else {
+                        0
+                    };
+                    if h != s.hover_btn {
+                        s.hover_btn = h;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -595,8 +933,15 @@ unsafe extern "system" fn gif_bar_proc(
             let changed = {
                 let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    if s.hover_btn != 0 { s.hover_btn = 0; true } else { false }
-                } else { false }
+                    if s.hover_btn != 0 {
+                        s.hover_btn = 0;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -611,11 +956,19 @@ unsafe extern "system" fn gif_bar_proc(
             let hit = {
                 let mut g = GIF_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    let h = if s.cancel_rect.contains(mx, my) { 2 } else if s.action_rect.contains(mx, my) { 1 } else { 0 };
+                    let h = if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else if s.action_rect.contains(mx, my) {
+                        1
+                    } else {
+                        0
+                    };
                     s.pressed_btn = h;
                     s.hover_btn = h;
                     h
-                } else { 0 }
+                } else {
+                    0
+                }
             };
             if hit != 0 {
                 SetCapture(hwnd);
@@ -633,12 +986,28 @@ unsafe extern "system" fn gif_bar_proc(
                 if let Some(s) = g.as_mut() {
                     let p = s.pressed_btn;
                     s.pressed_btn = 0;
-                    let over = if s.cancel_rect.contains(mx, my) { 2 } else if s.action_rect.contains(mx, my) { 1 } else { 0 };
+                    let over = if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else if s.action_rect.contains(mx, my) {
+                        1
+                    } else {
+                        0
+                    };
                     s.hover_btn = over;
-                    if p == 2 && over == 2 { 3 }
-                    else if p == 1 && over == 1 { if s.recording { 2 } else { 1 } }
-                    else { 0 }
-                } else { 0 }
+                    if p == 2 && over == 2 {
+                        3
+                    } else if p == 1 && over == 1 {
+                        if s.recording {
+                            2
+                        } else {
+                            1
+                        }
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                }
             };
             let _ = ReleaseCapture();
             match action {
@@ -653,10 +1022,20 @@ unsafe extern "system" fn gif_bar_proc(
                             s.frame_w = 0;
                             s.frame_h = 0;
                             Some((s.outline_hwnd, s.capture_rect, s.dark))
-                        } else { None }
+                        } else {
+                            None
+                        }
                     };
                     if let Some((oh, r, dark)) = out_info {
-                        render_gif_outline(HWND(oh as _), r.w + 8, r.h + 8, r.x - 4, r.y - 4, true, dark);
+                        render_gif_outline(
+                            HWND(oh as _),
+                            r.w + 8,
+                            r.h + 8,
+                            r.x - 4,
+                            r.y - 4,
+                            true,
+                            dark,
+                        );
                     }
                     let mut rc = RECT::default();
                     let _ = GetWindowRect(hwnd, &mut rc);

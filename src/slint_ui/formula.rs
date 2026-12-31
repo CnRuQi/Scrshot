@@ -7,7 +7,9 @@ use crate::core::formula::{
 use crate::core::image_exporter::{bgra_to_rgba, load_image_to_bgra};
 use crate::core::ipc::{notify_daemon, WM_IPC_OPEN_PLUGINS};
 use crate::core::theme::is_dark_mode;
-use crate::slint_ui::{arg_value, cli_theme_override, copy_handler, rgba_to_slint_image, run_window, TempFileGuard};
+use crate::slint_ui::{
+    arg_value, cli_theme_override, copy_handler, rgba_to_slint_image, run_window, TempFileGuard,
+};
 use crate::{FormulaWindow, Theme};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
@@ -27,17 +29,26 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         return 1;
     };
     win.global::<Theme>().invoke_sync_palette(dark);
-    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
+    win.global::<Theme>()
+        .set_reduce_motion(crate::core::theme::detect_reduce_motion());
     win.set_token_input(cfg.simple_tex_token.clone().into());
     win.set_no_token_banner(cfg.simple_tex_token.trim().is_empty());
 
     let offline_ready = is_offline_formula_ready();
     let channels = vec![
         SharedString::from("在线云端通道"),
-        SharedString::from(if offline_ready { "本地离线插件 (就绪)" } else { "本地离线插件 (未安装)" }),
+        SharedString::from(if offline_ready {
+            "本地离线插件 (就绪)"
+        } else {
+            "本地离线插件 (未安装)"
+        }),
     ];
     win.set_channel_names(ModelRc::from(Rc::new(VecModel::from(channels))));
-    let init_ch = if cfg.formula_preferred_mode == "Offline" && offline_ready { 1 } else { 0 };
+    let init_ch = if cfg.formula_preferred_mode == "Offline" && offline_ready {
+        1
+    } else {
+        0
+    };
     win.set_channel_index(init_ch);
     win.set_show_online_render_btn(init_ch == 1);
 
@@ -88,7 +99,9 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                                 }
                                 if let Some(w) = w_weak.upgrade() {
                                     w.set_has_rendered_image(false);
-                                    w.set_render_placeholder(format!("预览图像解码失败：{e}").into());
+                                    w.set_render_placeholder(
+                                        format!("预览图像解码失败：{e}").into(),
+                                    );
                                 }
                             });
                         }
@@ -150,12 +163,17 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
                         if res.success {
                             w.set_error_kind(0);
                             w.set_latex_text(res.latex.clone().into());
-                            w.set_status_text(format!("{} · {} ms", res.engine_name, res.elapsed_ms).into());
+                            w.set_status_text(
+                                format!("{} · {} ms", res.engine_name, res.elapsed_ms).into(),
+                            );
                             if res.is_offline {
                                 w.set_channel_index(1);
                                 w.set_no_token_banner(false);
                                 w.set_error_kind(2);
-                                w.set_render_placeholder("已离线识别。需要预览时，可点击右上角的「在线渲染预览」。".into());
+                                w.set_render_placeholder(
+                                    "已离线识别。需要预览时，可点击右上角的「在线渲染预览」。"
+                                        .into(),
+                                );
                                 w.set_show_online_render_btn(true);
                             } else {
                                 tr_t(w_weak.clone(), res.latex, my_seq);
@@ -177,7 +195,10 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     };
 
     if !smoke_test && img_arc.is_some() {
-        start_rec(win.as_weak(), if init_ch == 1 { "Offline" } else { "Online" });
+        start_rec(
+            win.as_weak(),
+            if init_ch == 1 { "Offline" } else { "Online" },
+        );
     } else if smoke_test {
         win.set_is_loading(false);
         win.set_latex_text(r"\int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}".into());
@@ -213,7 +234,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let sr = start_rec.clone();
         win.on_retry_clicked(move || {
             let mode = if let Some(w) = weak.upgrade() {
-                if w.get_channel_index().max(0) == 1 { "Offline" } else { "Online" }
+                if w.get_channel_index().max(0) == 1 {
+                    "Offline"
+                } else {
+                    "Online"
+                }
             } else {
                 "Online"
             };
@@ -231,7 +256,11 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
             let _ = c.save();
             let mode = if let Some(w) = weak.upgrade() {
                 w.set_no_token_banner(trimmed.is_empty());
-                if w.get_channel_index().max(0) == 1 { "Offline" } else { "Online" }
+                if w.get_channel_index().max(0) == 1 {
+                    "Offline"
+                } else {
+                    "Online"
+                }
             } else {
                 "Online"
             };

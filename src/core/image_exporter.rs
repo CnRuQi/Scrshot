@@ -57,8 +57,8 @@ pub fn save_bgra_image(bgra: &[u8], width: u32, height: u32, path: &Path) -> Res
         return save_single_frame_gif(&rgba, gw, gh, path);
     }
 
-    let img = RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "构造图像缓冲失败".to_string())?;
+    let img =
+        RgbaImage::from_raw(width, height, rgba).ok_or_else(|| "构造图像缓冲失败".to_string())?;
     let format = match ext.as_str() {
         "jpg" | "jpeg" => ImageFormat::Jpeg,
         "bmp" => ImageFormat::Bmp,
@@ -75,14 +75,20 @@ pub fn save_bgra_image(bgra: &[u8], width: u32, height: u32, path: &Path) -> Res
     }
 }
 
-pub fn encode_bgra_jpeg_bytes(bgra: &[u8], width: u32, height: u32, quality: u8) -> Result<Vec<u8>, String> {
+pub fn encode_bgra_jpeg_bytes(
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
     let needed = validate_bgra_len(bgra, width, height)?;
     let rgba = bgra_to_rgba(&bgra[..needed]);
-    let img = RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "构造图像缓冲失败".to_string())?;
+    let img =
+        RgbaImage::from_raw(width, height, rgba).ok_or_else(|| "构造图像缓冲失败".to_string())?;
     let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
     let mut buf = Vec::new();
-    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality.clamp(1, 100));
+    let mut enc =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality.clamp(1, 100));
     enc.encode_image(&rgb)
         .map_err(|e| format!("编码 JPEG 失败: {e}"))?;
     Ok(buf)

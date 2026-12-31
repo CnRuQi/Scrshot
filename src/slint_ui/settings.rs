@@ -1,5 +1,9 @@
-use crate::core::config::{AppConfig, HotkeyConfigData, ProxyProtocol, ProxyType, ThemeMode, APP_VERSION};
-use crate::core::hotkey::{format_hotkey, parse_hotkey, KeyCombo, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+use crate::core::config::{
+    AppConfig, HotkeyConfigData, ProxyProtocol, ProxyType, ThemeMode, APP_VERSION,
+};
+use crate::core::hotkey::{
+    format_hotkey, parse_hotkey, KeyCombo, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
+};
 use crate::core::ipc::{
     find_daemon_pid, focus_window_by_title, make_temp_handoff_path, notify_daemon,
     settings_ipc_window_class, spawn_ui_child, WM_IPC_CLEAR_UPDATE_BADGE, WM_IPC_CONFIG_CHANGED,
@@ -7,7 +11,9 @@ use crate::core::ipc::{
 };
 use crate::core::proxy::{parse_proxy_string, test_connection_with_config};
 use crate::core::save_path::pick_folder_dialog;
-use crate::core::startup::{is_auto_start_enabled, set_auto_start_enabled, set_silent_start_enabled};
+use crate::core::startup::{
+    is_auto_start_enabled, set_auto_start_enabled, set_silent_start_enabled,
+};
 use crate::core::theme::is_dark_mode;
 use crate::core::updater::{check_for_updates, CheckOutcome, UpdateInfo};
 use crate::slint_ui::plugins::attach_plugins_tab;
@@ -29,7 +35,13 @@ pub enum HotkeyKeyAction {
     Set(String),
 }
 
-pub fn normalize_recorded_hotkey(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> HotkeyKeyAction {
+pub fn normalize_recorded_hotkey(
+    text: &str,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+) -> HotkeyKeyAction {
     let mut chars = text.chars();
     let Some(ch) = chars.next() else {
         return HotkeyKeyAction::Ignore;
@@ -81,19 +93,31 @@ pub fn normalize_recorded_hotkey(text: &str, ctrl: bool, alt: bool, shift: bool,
         Some("Down".into())
     } else if ch == ' ' {
         Some("Space".into())
-    } else if ch == char::from(Key::F1) { Some("F1".into()) }
-    else if ch == char::from(Key::F2) { Some("F2".into()) }
-    else if ch == char::from(Key::F3) { Some("F3".into()) }
-    else if ch == char::from(Key::F4) { Some("F4".into()) }
-    else if ch == char::from(Key::F5) { Some("F5".into()) }
-    else if ch == char::from(Key::F6) { Some("F6".into()) }
-    else if ch == char::from(Key::F7) { Some("F7".into()) }
-    else if ch == char::from(Key::F8) { Some("F8".into()) }
-    else if ch == char::from(Key::F9) { Some("F9".into()) }
-    else if ch == char::from(Key::F10) { Some("F10".into()) }
-    else if ch == char::from(Key::F11) { Some("F11".into()) }
-    else if ch == char::from(Key::F12) { Some("F12".into()) }
-    else {
+    } else if ch == char::from(Key::F1) {
+        Some("F1".into())
+    } else if ch == char::from(Key::F2) {
+        Some("F2".into())
+    } else if ch == char::from(Key::F3) {
+        Some("F3".into())
+    } else if ch == char::from(Key::F4) {
+        Some("F4".into())
+    } else if ch == char::from(Key::F5) {
+        Some("F5".into())
+    } else if ch == char::from(Key::F6) {
+        Some("F6".into())
+    } else if ch == char::from(Key::F7) {
+        Some("F7".into())
+    } else if ch == char::from(Key::F8) {
+        Some("F8".into())
+    } else if ch == char::from(Key::F9) {
+        Some("F9".into())
+    } else if ch == char::from(Key::F10) {
+        Some("F10".into())
+    } else if ch == char::from(Key::F11) {
+        Some("F11".into())
+    } else if ch == char::from(Key::F12) {
+        Some("F12".into())
+    } else {
         let code = ch as u32;
         if (1..=26).contains(&code) && ctrl {
             Some(((b'A' + (code as u8 - 1)) as char).to_string())
@@ -111,17 +135,33 @@ pub fn normalize_recorded_hotkey(text: &str, ctrl: bool, alt: bool, shift: bool,
     };
 
     let mut mods = 0u32;
-    if ctrl { mods |= MOD_CONTROL; }
-    if alt { mods |= MOD_ALT; }
-    if shift { mods |= MOD_SHIFT; }
-    if meta { mods |= MOD_WIN; }
+    if ctrl {
+        mods |= MOD_CONTROL;
+    }
+    if alt {
+        mods |= MOD_ALT;
+    }
+    if shift {
+        mods |= MOD_SHIFT;
+    }
+    if meta {
+        mods |= MOD_WIN;
+    }
 
     let raw_seq = {
         let mut parts = Vec::new();
-        if ctrl { parts.push("Ctrl"); }
-        if alt { parts.push("Alt"); }
-        if shift { parts.push("Shift"); }
-        if meta { parts.push("Meta"); }
+        if ctrl {
+            parts.push("Ctrl");
+        }
+        if alt {
+            parts.push("Alt");
+        }
+        if shift {
+            parts.push("Shift");
+        }
+        if meta {
+            parts.push("Meta");
+        }
         parts.push(kn.as_str());
         parts.join("+")
     };
@@ -138,7 +178,8 @@ pub fn normalize_recorded_hotkey(text: &str, ctrl: bool, alt: bool, shift: bool,
 
 fn sync_theme(win: &SettingsWindow, dark: bool) {
     win.global::<Theme>().invoke_sync_palette(dark);
-    win.global::<Theme>().set_reduce_motion(crate::core::theme::detect_reduce_motion());
+    win.global::<Theme>()
+        .set_reduce_motion(crate::core::theme::detect_reduce_motion());
 }
 
 fn row(id: &str, title: &str, desc: &str, value: &str) -> HotkeyRow {
@@ -152,18 +193,68 @@ fn row(id: &str, title: &str, desc: &str, value: &str) -> HotkeyRow {
 
 fn push_hotkeys_to_ui(win: &SettingsWindow, hk: &HotkeyConfigData) {
     let g = vec![
-        row("global_snipping", "开始截屏", "唤醒全景截屏覆盖层", &hk.global_snipping),
-        row("global_full_screen", "一键全屏截图", "直接捕捉整个虚拟桌面并复制", &hk.global_full_screen),
-        row("global_pin", "桌面贴图", "剪贴板图像或选区置顶贴图", &hk.global_pin),
+        row(
+            "global_snipping",
+            "开始截屏",
+            "唤醒全景截屏覆盖层",
+            &hk.global_snipping,
+        ),
+        row(
+            "global_full_screen",
+            "一键全屏截图",
+            "直接捕捉整个虚拟桌面并复制",
+            &hk.global_full_screen,
+        ),
+        row(
+            "global_pin",
+            "桌面贴图",
+            "剪贴板图像或选区置顶贴图",
+            &hk.global_pin,
+        ),
     ];
     let s = vec![
-        row("snipping_select_all", "全屏选择", "截屏时一键选中整个屏幕区域", &hk.snipping_select_all),
-        row("snipping_undo", "撤销标注", "撤销上一步绘制的标注图元", &hk.snipping_undo),
-        row("snipping_pin", "选区贴图", "将当前选区转为置顶贴图", &hk.snipping_pin),
-        row("snipping_confirm", "完成复制", "复制截图内容到剪贴板并退出", &hk.snipping_confirm),
-        row("snipping_save", "保存截图", "另存为图片文件", &hk.snipping_save),
-        row("snipping_ocr", "文字识别", "提取选区中的文字内容", &hk.snipping_ocr),
-        row("snipping_cancel", "取消截屏", "放弃当前截屏并退出", &hk.snipping_cancel),
+        row(
+            "snipping_select_all",
+            "全屏选择",
+            "截屏时一键选中整个屏幕区域",
+            &hk.snipping_select_all,
+        ),
+        row(
+            "snipping_undo",
+            "撤销标注",
+            "撤销上一步绘制的标注图元",
+            &hk.snipping_undo,
+        ),
+        row(
+            "snipping_pin",
+            "选区贴图",
+            "将当前选区转为置顶贴图",
+            &hk.snipping_pin,
+        ),
+        row(
+            "snipping_confirm",
+            "完成复制",
+            "复制截图内容到剪贴板并退出",
+            &hk.snipping_confirm,
+        ),
+        row(
+            "snipping_save",
+            "保存截图",
+            "另存为图片文件",
+            &hk.snipping_save,
+        ),
+        row(
+            "snipping_ocr",
+            "文字识别",
+            "提取选区中的文字内容",
+            &hk.snipping_ocr,
+        ),
+        row(
+            "snipping_cancel",
+            "取消截屏",
+            "放弃当前截屏并退出",
+            &hk.snipping_cancel,
+        ),
     ];
     let t = vec![
         row("tool_rect", "矩形框", "绘制矩形框标注", &hk.tool_rect),
@@ -171,13 +262,33 @@ fn push_hotkeys_to_ui(win: &SettingsWindow, hk: &HotkeyConfigData) {
         row("tool_pencil", "画笔", "自由涂鸦笔迹", &hk.tool_pencil),
         row("tool_text", "文字", "原地多行文字输入", &hk.tool_text),
         row("tool_mosaic", "马赛克", "局部打码脱敏遮罩", &hk.tool_mosaic),
-        row("tool_char_edit", "单字修改", "字符就地改字与修图", &hk.tool_char_edit),
+        row(
+            "tool_char_edit",
+            "单字修改",
+            "字符就地改字与修图",
+            &hk.tool_char_edit,
+        ),
     ];
     let p = vec![
-        row("pin_ocr", "文字识别", "识别当前贴图窗口中的文字", &hk.pin_ocr),
+        row(
+            "pin_ocr",
+            "文字识别",
+            "识别当前贴图窗口中的文字",
+            &hk.pin_ocr,
+        ),
         row("pin_copy", "复制图片", "复制贴图到系统剪贴板", &hk.pin_copy),
-        row("pin_save", "保存图片", "保存贴图为独立图像文件", &hk.pin_save),
-        row("pin_close", "关闭贴图", "关闭销毁当前置顶贴图窗口", &hk.pin_close),
+        row(
+            "pin_save",
+            "保存图片",
+            "保存贴图为独立图像文件",
+            &hk.pin_save,
+        ),
+        row(
+            "pin_close",
+            "关闭贴图",
+            "关闭销毁当前置顶贴图窗口",
+            &hk.pin_close,
+        ),
     ];
     win.set_global_hotkeys(ModelRc::from(Rc::new(VecModel::from(g))));
     win.set_snip_hotkeys(ModelRc::from(Rc::new(VecModel::from(s))));
@@ -289,7 +400,12 @@ fn open_or_focus_update_window(instance_name: &str, info: &UpdateInfo, cfg: &App
                     ("--download-threads", cfg.download_threads.to_string()),
                     (
                         "--auto-reconnect",
-                        if cfg.download_auto_reconnect { "1" } else { "0" }.to_string(),
+                        if cfg.download_auto_reconnect {
+                            "1"
+                        } else {
+                            "0"
+                        }
+                        .to_string(),
                     ),
                 ],
             );
@@ -309,9 +425,9 @@ fn start_settings_ipc_listener(
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageW, PostQuitMessage,
-        RegisterClassW, TranslateMessage, DispatchMessageW, HWND_MESSAGE, MSG, WM_CLOSE,
-        WM_DESTROY, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+        PostQuitMessage, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_CLOSE, WM_DESTROY,
+        WNDCLASSW,
     };
 
     thread_local! {
@@ -432,7 +548,12 @@ fn start_settings_ipc_listener(
 #[cfg(not(windows))]
 fn stop_settings_ipc_listener(_listener: Option<(isize, std::thread::JoinHandle<()>)>) {}
 
-pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke_test: bool) -> i32 {
+pub fn run(
+    args: &[String],
+    instance_name: &str,
+    initial_tab: Option<i32>,
+    smoke_test: bool,
+) -> i32 {
     let pending_path = arg_value(args, "--pending-update").map(PathBuf::from);
     let _pending_guard = TempFileGuard::new(pending_path.clone());
     let initial_pending: Option<UpdateInfo> = pending_path
@@ -556,7 +677,8 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             w.set_proxy_test_msg("正在连接 github.com…".into());
             let w_weak = weak.clone();
             std::thread::spawn(move || {
-                let (ok, _ms, msg) = test_connection_with_config(ptype, proto, &host, port, "https://github.com");
+                let (ok, _ms, msg) =
+                    test_connection_with_config(ptype, proto, &host, port, "https://github.com");
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ww) = w_weak.upgrade() {
                         if ww.get_proxy_test_state() != 1
@@ -609,7 +731,7 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
                     match outcome {
                         Ok(CheckOutcome::UpdateAvailable(info)) => {
                             let ver = info.version.trim().to_string();
-                            *pu_t.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
+                            *pu_t.lock().unwrap_or_else(|e| e.into_inner()) = Some((*info).clone());
                             ww.set_pending_remote_version(ver.clone().into());
                             ww.set_update_check_state(3);
                             ww.set_update_check_msg(
@@ -752,7 +874,9 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             {
                 w.set_active_tab(1);
                 w.set_hotkey_group(1);
-                w.set_error_banner("全局截屏、全屏截图与桌面贴图快捷键不能重复，请调整后再保存。".into());
+                w.set_error_banner(
+                    "全局截屏、全屏截图与桌面贴图快捷键不能重复，请调整后再保存。".into(),
+                );
                 return;
             }
 
@@ -770,7 +894,11 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             let want_silent = w.get_silent_start();
 
             // Only a confirmed reset also clears preferences edited outside this window.
-            let mut new_cfg = if w.get_reset_pending() { AppConfig::default() } else { AppConfig::load() };
+            let mut new_cfg = if w.get_reset_pending() {
+                AppConfig::default()
+            } else {
+                AppConfig::load()
+            };
             new_cfg.theme_mode = match w.get_theme_index().clamp(0, 2) {
                 1 => ThemeMode::Light,
                 2 => ThemeMode::Dark,
@@ -783,7 +911,11 @@ pub fn run(args: &[String], instance_name: &str, initial_tab: Option<i32>, smoke
             new_cfg.remember_last_dir = w.get_remember_last_dir();
             new_cfg.proxy_type = ptype;
             new_cfg.proxy_protocol = ProxyProtocol::from_i32(w.get_proxy_proto_index().clamp(0, 1));
-            new_cfg.proxy_host = if host.is_empty() { "127.0.0.1".into() } else { host };
+            new_cfg.proxy_host = if host.is_empty() {
+                "127.0.0.1".into()
+            } else {
+                host
+            };
             if let Some(pt) = parsed_port {
                 new_cfg.proxy_port = pt;
             }
@@ -836,11 +968,23 @@ mod tests {
             HotkeyKeyAction::Set("F1".into())
         );
         assert_eq!(
-            normalize_recorded_hotkey(&char::from(Key::Escape).to_string(), false, false, false, false),
+            normalize_recorded_hotkey(
+                &char::from(Key::Escape).to_string(),
+                false,
+                false,
+                false,
+                false
+            ),
             HotkeyKeyAction::Cancel
         );
         assert_eq!(
-            normalize_recorded_hotkey(&char::from(Key::Control).to_string(), true, false, false, false),
+            normalize_recorded_hotkey(
+                &char::from(Key::Control).to_string(),
+                true,
+                false,
+                false,
+                false
+            ),
             HotkeyKeyAction::Ignore
         );
     }

@@ -87,7 +87,10 @@ impl RectI {
     }
 
     pub fn center(self) -> (i32, i32) {
-        (self.x.saturating_add(self.w / 2), self.y.saturating_add(self.h / 2))
+        (
+            self.x.saturating_add(self.w / 2),
+            self.y.saturating_add(self.h / 2),
+        )
     }
 }
 
@@ -115,7 +118,11 @@ impl SmartSnapper {
         if bgra.len() < needed {
             return;
         }
-        let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+        let dpr = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
 
         const SCALE: usize = 2;
         let w = width / SCALE;
@@ -147,10 +154,18 @@ impl SmartSnapper {
             let curr = y * w;
             let next = (y + 1) * w;
             for x in 1..w - 1 {
-                let gx = (gray[prev + x + 1] as i32 + 2 * gray[curr + x + 1] as i32 + gray[next + x + 1] as i32)
-                    - (gray[prev + x - 1] as i32 + 2 * gray[curr + x - 1] as i32 + gray[next + x - 1] as i32);
-                let gy = (gray[next + x - 1] as i32 + 2 * gray[next + x] as i32 + gray[next + x + 1] as i32)
-                    - (gray[prev + x - 1] as i32 + 2 * gray[prev + x] as i32 + gray[prev + x + 1] as i32);
+                let gx = (gray[prev + x + 1] as i32
+                    + 2 * gray[curr + x + 1] as i32
+                    + gray[next + x + 1] as i32)
+                    - (gray[prev + x - 1] as i32
+                        + 2 * gray[curr + x - 1] as i32
+                        + gray[next + x - 1] as i32);
+                let gy = (gray[next + x - 1] as i32
+                    + 2 * gray[next + x] as i32
+                    + gray[next + x + 1] as i32)
+                    - (gray[prev + x - 1] as i32
+                        + 2 * gray[prev + x] as i32
+                        + gray[prev + x + 1] as i32);
                 if gx.abs() + gy.abs() > EDGE_THRESH {
                     edges[curr + x] = 255;
                 }
@@ -185,10 +200,18 @@ impl SmartSnapper {
                         }
                         let (cx, cy) = queue[head];
                         head += 1;
-                        if cx < min_x { min_x = cx; }
-                        if cx > max_x { max_x = cx; }
-                        if cy < min_y { min_y = cy; }
-                        if cy > max_y { max_y = cy; }
+                        if cx < min_x {
+                            min_x = cx;
+                        }
+                        if cx > max_x {
+                            max_x = cx;
+                        }
+                        if cy < min_y {
+                            min_y = cy;
+                        }
+                        if cy > max_y {
+                            max_y = cy;
+                        }
 
                         let neighbors = [
                             (cx, cy.wrapping_sub(2)),

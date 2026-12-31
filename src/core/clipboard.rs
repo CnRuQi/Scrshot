@@ -220,11 +220,7 @@ pub fn set_clipboard_bgra(bgra: &[u8], width: usize, height: usize) -> bool {
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 
     const CF_DIB: u32 = 8;
-    if width == 0
-        || height == 0
-        || width > i32::MAX as usize
-        || height > i32::MAX as usize
-    {
+    if width == 0 || height == 0 || width > i32::MAX as usize || height > i32::MAX as usize {
         return false;
     }
     let Some(pixels) = width.checked_mul(height) else {

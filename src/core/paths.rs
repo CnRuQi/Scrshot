@@ -51,7 +51,10 @@ pub(crate) fn dir_writable(dir: &Path) -> bool {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let probe = dir.join(format!(".scrshot_write_probe.{}.{stamp}", std::process::id()));
+    let probe = dir.join(format!(
+        ".scrshot_write_probe.{}.{stamp}",
+        std::process::id()
+    ));
     match fs::write(&probe, b"ok") {
         Ok(()) => {
             let _ = fs::remove_file(&probe);

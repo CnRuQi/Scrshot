@@ -116,7 +116,13 @@ pub enum Annotation {
     },
 }
 
-pub fn build_mosaic_patch(src_bgra: &[u8], src_w: usize, src_h: usize, rect: RectI, block_size: usize) -> Option<(RectI, Vec<u8>, usize, usize)> {
+pub fn build_mosaic_patch(
+    src_bgra: &[u8],
+    src_w: usize,
+    src_h: usize,
+    rect: RectI,
+    block_size: usize,
+) -> Option<(RectI, Vec<u8>, usize, usize)> {
     if src_w == 0 || src_h == 0 {
         return None;
     }
@@ -126,7 +132,9 @@ pub fn build_mosaic_patch(src_bgra: &[u8], src_w: usize, src_h: usize, rect: Rec
     }
     let max_w = i32::try_from(src_w).ok()?;
     let max_h = i32::try_from(src_h).ok()?;
-    let valid = rect.normalized().intersected(RectI::new(0, 0, max_w, max_h));
+    let valid = rect
+        .normalized()
+        .intersected(RectI::new(0, 0, max_w, max_h));
     if valid.is_empty() {
         return None;
     }
@@ -192,7 +200,7 @@ pub(crate) fn with_d2d_dw<R>(
 ) -> Option<R> {
     use std::cell::RefCell;
     use windows::Win32::Graphics::Direct2D::{
-        D2D1CreateFactory, D2D1_FACTORY_TYPE_SINGLE_THREADED, ID2D1Factory,
+        D2D1CreateFactory, ID2D1Factory, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     };
     use windows::Win32::Graphics::DirectWrite::{
         DWriteCreateFactory, IDWriteFactory, DWRITE_FACTORY_TYPE_SHARED,
@@ -209,8 +217,8 @@ pub(crate) fn with_d2d_dw<R>(
                 D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
             }
             .ok()?;
-            let dw =
-                unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
+            let dw = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }
+                .ok()?;
             *guard = Some((d2d, dw));
         }
         guard.as_ref().map(|(d2d, dw)| f(d2d, dw))
@@ -225,19 +233,19 @@ pub fn composite_annotations_bgra(
     crop_rect: RectI,
     items: &[Annotation],
 ) -> Vec<u8> {
-    use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject,
-        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    };
-    use windows::Win32::Graphics::Direct2D::{
-        ID2D1DCRenderTarget, D2D1_RENDER_TARGET_PROPERTIES,
-        D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
-    };
+    use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
     };
+    use windows::Win32::Graphics::Direct2D::{
+        ID2D1DCRenderTarget, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        D2D1_RENDER_TARGET_USAGE_NONE,
+    };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
 
     if crop_rect.w <= 0 || crop_rect.h <= 0 || items.is_empty() {
         return base_bgra.to_vec();
@@ -269,7 +277,8 @@ pub fn composite_annotations_bgra(
             ..Default::default()
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let Ok(hbm) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+        let Ok(hbm) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+        else {
             let _ = DeleteDC(mem_dc);
             return base_bgra.to_vec();
         };
@@ -327,8 +336,15 @@ pub fn composite_annotations_bgra(
 /// # Safety
 /// Pure value conversion; marked `unsafe` only for signature compatibility with Direct2D call sites.
 #[cfg(windows)]
-pub unsafe fn d2d_color(rgb: u32, a: f32) -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-    let alpha = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
+pub unsafe fn d2d_color(
+    rgb: u32,
+    a: f32,
+) -> windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+    let alpha = if a.is_finite() {
+        a.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
         r: ((rgb >> 16) & 0xFF) as f32 / 255.0,
         g: ((rgb >> 8) & 0xFF) as f32 / 255.0,
@@ -376,10 +392,9 @@ pub unsafe fn draw_single_annotation_d2d(
 ) {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Direct2D::Common::{
-        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_FIGURE_BEGIN_FILLED,
-        D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
+        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+        D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_U,
     };
-    use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES, D2D1_CAP_STYLE_FLAT,
         D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_LINE_JOIN_ROUND,
@@ -390,6 +405,7 @@ pub unsafe fn draw_single_annotation_d2d(
         DWRITE_FONT_WEIGHT_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    use windows_numerics::Vector2;
 
     if !ox.is_finite() || !oy.is_finite() {
         return;
@@ -422,7 +438,12 @@ pub unsafe fn draw_single_annotation_d2d(
                 rt.DrawRectangle(&r, &brush, *width, None);
             }
         }
-        Annotation::Arrow { start, end, color, width } => {
+        Annotation::Arrow {
+            start,
+            end,
+            color,
+            width,
+        } => {
             let Some(geom) = compute_arrow_geometry(
                 (start.0 + ox, start.1 + oy),
                 (end.0 + ox, end.1 + oy),
@@ -451,11 +472,20 @@ pub unsafe fn draw_single_annotation_d2d(
                 if let Ok(pg) = factory.CreatePathGeometry() {
                     if let Ok(sink) = pg.Open() {
                         sink.BeginFigure(
-                            Vector2 { X: geom.tip.0, Y: geom.tip.1 },
+                            Vector2 {
+                                X: geom.tip.0,
+                                Y: geom.tip.1,
+                            },
                             D2D1_FIGURE_BEGIN_FILLED,
                         );
-                        sink.AddLine(Vector2 { X: geom.wing1.0, Y: geom.wing1.1 });
-                        sink.AddLine(Vector2 { X: geom.wing2.0, Y: geom.wing2.1 });
+                        sink.AddLine(Vector2 {
+                            X: geom.wing1.0,
+                            Y: geom.wing1.1,
+                        });
+                        sink.AddLine(Vector2 {
+                            X: geom.wing2.0,
+                            Y: geom.wing2.1,
+                        });
                         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                         if sink.Close().is_ok() {
                             rt.FillGeometry(&pg, &brush, None);
@@ -464,7 +494,11 @@ pub unsafe fn draw_single_annotation_d2d(
                 }
             }
         }
-        Annotation::Pencil { points, color, width } => {
+        Annotation::Pencil {
+            points,
+            color,
+            width,
+        } => {
             if points.len() >= 2 && width.is_finite() && *width > 0.0 {
                 if let Ok(brush) = rt.CreateSolidColorBrush(&d2d_color(*color, 1.0), None) {
                     for pair in points.windows(2) {
@@ -476,8 +510,14 @@ pub unsafe fn draw_single_annotation_d2d(
                             continue;
                         }
                         rt.DrawLine(
-                            Vector2 { X: pair[0].0 + ox, Y: pair[0].1 + oy },
-                            Vector2 { X: pair[1].0 + ox, Y: pair[1].1 + oy },
+                            Vector2 {
+                                X: pair[0].0 + ox,
+                                Y: pair[0].1 + oy,
+                            },
+                            Vector2 {
+                                X: pair[1].0 + ox,
+                                Y: pair[1].1 + oy,
+                            },
                             &brush,
                             *width,
                             round_style.as_ref(),
@@ -486,7 +526,12 @@ pub unsafe fn draw_single_annotation_d2d(
                 }
             }
         }
-        Annotation::Mosaic { rect, patch_bgra, width, height } => {
+        Annotation::Mosaic {
+            rect,
+            patch_bgra,
+            width,
+            height,
+        } => {
             let n = rect.normalized();
             let Some(expected) = width.checked_mul(*height).and_then(|v| v.checked_mul(4)) else {
                 return;
@@ -502,29 +547,57 @@ pub unsafe fn draw_single_annotation_d2d(
                 dpiX: 96.0,
                 dpiY: 96.0,
             };
-            let size = D2D_SIZE_U { width: *width as u32, height: *height as u32 };
-            if let Ok(bmp) = rt.CreateBitmap(size, Some(patch_bgra.as_ptr().cast()), (*width * 4) as u32, &props) {
+            let size = D2D_SIZE_U {
+                width: *width as u32,
+                height: *height as u32,
+            };
+            if let Ok(bmp) = rt.CreateBitmap(
+                size,
+                Some(patch_bgra.as_ptr().cast()),
+                (*width * 4) as u32,
+                &props,
+            ) {
                 let dst = D2D_RECT_F {
                     left: n.x as f32 + ox,
                     top: n.y as f32 + oy,
                     right: n.right() as f32 + ox,
                     bottom: n.bottom() as f32 + oy,
                 };
-                rt.DrawBitmap(&bmp, Some(&dst), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                rt.DrawBitmap(
+                    &bmp,
+                    Some(&dst),
+                    1.0,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    None,
+                );
             }
         }
-        Annotation::Text { pos, text, color, font_size, font_family, bold } => {
+        Annotation::Text {
+            pos,
+            text,
+            color,
+            font_size,
+            font_family,
+            bold,
+        } => {
             if text.is_empty() || !font_size.is_finite() || *font_size <= 0.0 {
                 return;
             }
-            let fam_w: Vec<u16> = font_family.encode_utf16().chain(std::iter::once(0)).collect();
+            let fam_w: Vec<u16> = font_family
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
             let loc_w: Vec<u16> = "zh-CN\0".encode_utf16().collect();
             let txt_w: Vec<u16> = text.encode_utf16().collect();
             if let (Ok(fmt), Ok(brush)) = (
                 dw.CreateTextFormat(
                     PCWSTR(fam_w.as_ptr()),
                     None,
-                    if *bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL },
+                    if *bold {
+                        DWRITE_FONT_WEIGHT_BOLD
+                    } else {
+                        DWRITE_FONT_WEIGHT_NORMAL
+                    },
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     *font_size * 96.0 / 72.0,
@@ -538,10 +611,28 @@ pub unsafe fn draw_single_annotation_d2d(
                     right: pos.0 as f32 + ox + 2000.0,
                     bottom: pos.1 as f32 + oy + 2000.0,
                 };
-                rt.DrawText(&txt_w, &fmt, &dst, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+                rt.DrawText(
+                    &txt_w,
+                    &fmt,
+                    &dst,
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                    windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
+                );
             }
         }
-        Annotation::SingleCharEdit { logical_box, patch_rect, patch_bgra, patch_w, patch_h, replacement, color, font_size, font_family, bold } => {
+        Annotation::SingleCharEdit {
+            logical_box,
+            patch_rect,
+            patch_bgra,
+            patch_w,
+            patch_h,
+            replacement,
+            color,
+            font_size,
+            font_family,
+            bold,
+        } => {
             let n = logical_box.normalized();
             let pr = patch_rect.normalized();
             if let Some(expected) = patch_w.checked_mul(*patch_h).and_then(|v| v.checked_mul(4)) {
@@ -554,27 +645,49 @@ pub unsafe fn draw_single_annotation_d2d(
                         dpiX: 96.0,
                         dpiY: 96.0,
                     };
-                    let size = D2D_SIZE_U { width: *patch_w as u32, height: *patch_h as u32 };
-                    if let Ok(bmp) = rt.CreateBitmap(size, Some(patch_bgra.as_ptr().cast()), (*patch_w * 4) as u32, &props) {
+                    let size = D2D_SIZE_U {
+                        width: *patch_w as u32,
+                        height: *patch_h as u32,
+                    };
+                    if let Ok(bmp) = rt.CreateBitmap(
+                        size,
+                        Some(patch_bgra.as_ptr().cast()),
+                        (*patch_w * 4) as u32,
+                        &props,
+                    ) {
                         let dst = D2D_RECT_F {
                             left: pr.x as f32 + ox,
                             top: pr.y as f32 + oy,
                             right: pr.right() as f32 + ox,
                             bottom: pr.bottom() as f32 + oy,
                         };
-                        rt.DrawBitmap(&bmp, Some(&dst), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                        rt.DrawBitmap(
+                            &bmp,
+                            Some(&dst),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        );
                     }
                 }
             }
-            if !replacement.is_empty() && !n.is_empty() && font_size.is_finite() && *font_size > 0.0 {
-                let fam_w: Vec<u16> = font_family.encode_utf16().chain(std::iter::once(0)).collect();
+            if !replacement.is_empty() && !n.is_empty() && font_size.is_finite() && *font_size > 0.0
+            {
+                let fam_w: Vec<u16> = font_family
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
                 let loc_w: Vec<u16> = "zh-CN\0".encode_utf16().collect();
                 let txt_w: Vec<u16> = replacement.encode_utf16().collect();
                 if let (Ok(fmt), Ok(brush)) = (
                     dw.CreateTextFormat(
                         PCWSTR(fam_w.as_ptr()),
                         None,
-                        if *bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL },
+                        if *bold {
+                            DWRITE_FONT_WEIGHT_BOLD
+                        } else {
+                            DWRITE_FONT_WEIGHT_NORMAL
+                        },
                         DWRITE_FONT_STYLE_NORMAL,
                         DWRITE_FONT_STRETCH_NORMAL,
                         *font_size * 96.0 / 72.0,
@@ -590,7 +703,14 @@ pub unsafe fn draw_single_annotation_d2d(
                         right: n.right() as f32 + ox + 4.0,
                         bottom: n.bottom() as f32 + oy + 4.0,
                     };
-                    rt.DrawText(&txt_w, &fmt, &dst, &brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL);
+                    rt.DrawText(
+                        &txt_w,
+                        &fmt,
+                        &dst,
+                        &brush,
+                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                        windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
+                    );
                 }
             }
         }
@@ -601,12 +721,7 @@ pub unsafe fn draw_single_annotation_d2d(
 mod tests {
     use super::*;
 
-    fn point_in_triangle(
-        p: (f32, f32),
-        a: (f32, f32),
-        b: (f32, f32),
-        c: (f32, f32),
-    ) -> bool {
+    fn point_in_triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
         let sign = |p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)| -> f32 {
             (p1.0 - p3.0) * (p2.1 - p3.1) - (p2.0 - p3.0) * (p1.1 - p3.1)
         };
@@ -694,6 +809,9 @@ mod tests {
                 }
             }
         }
-        assert!(head_red_pixels > 50, "expected rendered red arrow head pixels, got {head_red_pixels}");
+        assert!(
+            head_red_pixels > 50,
+            "expected rendered red arrow head pixels, got {head_red_pixels}"
+        );
     }
 }

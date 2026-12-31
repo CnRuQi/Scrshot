@@ -496,11 +496,7 @@ mod win {
             // Text layout
             let t_left = pr.left + layout.pad_h + layout.icon_sz + layout.gap;
             let t_right = pr.right - layout.pad_h;
-            let hint_w = if layout.clickable {
-                92.0 * scale
-            } else {
-                0.0
-            };
+            let hint_w = if layout.clickable { 92.0 * scale } else { 0.0 };
             let title_right = if layout.clickable {
                 (t_right - hint_w - 8.0 * scale).max(t_left + 40.0 * scale)
             } else {
@@ -811,7 +807,8 @@ mod win {
                             } else {
                                 state.step -= 1;
                                 let alpha = ((state.step as f32 / FADE_OUT_STEPS as f32) * 255.0)
-                                    .clamp(0.0, 255.0) as u8;
+                                    .clamp(0.0, 255.0)
+                                    as u8;
                                 state.alpha = alpha;
                                 if state.step == 0 {
                                     should_destroy = true;
@@ -1037,8 +1034,14 @@ mod tests {
         let file = dir.join("截图 测试.png");
         fs::write(&file, b"png").expect("write temp file");
 
-        assert_eq!(resolve_openable_path(&file.to_string_lossy()), Some(file.clone()));
-        assert_eq!(resolve_openable_path(&dir.to_string_lossy()), Some(dir.clone()));
+        assert_eq!(
+            resolve_openable_path(&file.to_string_lossy()),
+            Some(file.clone())
+        );
+        assert_eq!(
+            resolve_openable_path(&dir.to_string_lossy()),
+            Some(dir.clone())
+        );
         assert_eq!(resolve_openable_path("1920 × 1080 px"), None);
         assert_eq!(resolve_openable_path("   "), None);
         assert_eq!(
@@ -1062,12 +1065,18 @@ mod tests {
         assert!(file_arg.contains("Scrshot 2026 中文.png"), "got {file_arg}");
         assert!(!file_arg.contains(r"\\?\"), "got {file_arg}");
 
-        let extended = PathBuf::from(format!(r"\\?\{}", file.to_string_lossy().replace('/', "\\")));
+        let extended = PathBuf::from(format!(
+            r"\\?\{}",
+            file.to_string_lossy().replace('/', "\\")
+        ));
         let ext_arg = build_explorer_open_arg(&extended).expect("extended arg");
         assert!(!ext_arg.contains(r"\\?\"), "got {ext_arg}");
 
         let dir_arg = build_explorer_open_arg(&dir).expect("dir arg");
-        assert!(dir_arg.starts_with('"') && dir_arg.ends_with('"'), "got {dir_arg}");
+        assert!(
+            dir_arg.starts_with('"') && dir_arg.ends_with('"'),
+            "got {dir_arg}"
+        );
         assert!(!dir_arg.starts_with("/select,"), "got {dir_arg}");
 
         // Fallback to parent directory if the file was deleted after the toast appeared
@@ -1092,7 +1101,15 @@ mod tests {
             unsafe {
                 let (mem_dc, hbm, old_obj, bits) =
                     win::create_dib_surface(layout.total_w, layout.total_h).expect("dib");
-                win::render_toast_dib(mem_dc, bits, &layout, dark, "已自动保存截图", subtitle, hovered);
+                win::render_toast_dib(
+                    mem_dc,
+                    bits,
+                    &layout,
+                    dark,
+                    "已自动保存截图",
+                    subtitle,
+                    hovered,
+                );
 
                 let w = layout.total_w as usize;
                 let h = layout.total_h as usize;
@@ -1104,7 +1121,10 @@ mod tests {
 
                 // All outer DIB boundaries must stay soft/transparent (no clipped bottom shadow or black frame)
                 for x in 0..w {
-                    assert!(pixel(x, 0).3 <= 12, "top clip dark={dark} hovered={hovered} x={x}");
+                    assert!(
+                        pixel(x, 0).3 <= 12,
+                        "top clip dark={dark} hovered={hovered} x={x}"
+                    );
                     assert!(
                         pixel(x, h - 1).3 <= 12,
                         "bottom clip dark={dark} hovered={hovered} x={x} a={}",
@@ -1112,7 +1132,10 @@ mod tests {
                     );
                 }
                 for y in 0..h {
-                    assert!(pixel(0, y).3 <= 12, "left clip dark={dark} hovered={hovered} y={y}");
+                    assert!(
+                        pixel(0, y).3 <= 12,
+                        "left clip dark={dark} hovered={hovered} y={y}"
+                    );
                     assert!(
                         pixel(w - 1, y).3 <= 12,
                         "right clip dark={dark} hovered={hovered} y={y}"

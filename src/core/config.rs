@@ -167,7 +167,10 @@ impl IniFile {
     }
 
     pub fn get_bool(&self, section: &str, key: &str, default: bool) -> bool {
-        match self.get(section, key).map(|s| s.trim().to_ascii_lowercase()) {
+        match self
+            .get(section, key)
+            .map(|s| s.trim().to_ascii_lowercase())
+        {
             Some(ref v) if v == "true" || v == "1" || v == "yes" || v == "on" => true,
             Some(ref v) if v == "false" || v == "0" || v == "no" || v == "off" => false,
             _ => default,
@@ -244,13 +247,36 @@ fn unescape_qt_ini_value(raw: &str) -> String {
                 }
                 Some('0') => {
                     chars.next();
-                    out.push('\0');
+                    // Never materialize an embedded NUL from untrusted config values;
+                    // embedded NULs truncate Win32 UTF-16 strings and filesystem paths.
+                    out.push('\\');
+                    out.push('0');
                 }
                 Some('x') => {
-                    // Qt \xXXXX unicode escape
+                    // Qt \xXXXX unicode escape (supports UTF-16 surrogate pairs for emoji/CJK ext-B).
                     let look: String = chars.clone().skip(1).take(4).collect();
                     if look.len() == 4 && look.chars().all(|c| c.is_ascii_hexdigit()) {
                         if let Ok(code) = u32::from_str_radix(&look, 16) {
+                            if (0xD800..=0xDBFF).contains(&code) {
+                                let rest: String = chars.clone().skip(5).take(6).collect();
+                                if let Some(hex) = rest.strip_prefix("\\x").filter(|h| {
+                                    h.len() == 4 && h.chars().all(|c| c.is_ascii_hexdigit())
+                                }) {
+                                    if let Ok(low) = u32::from_str_radix(hex, 16) {
+                                        if (0xDC00..=0xDFFF).contains(&low) {
+                                            let combined =
+                                                0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                            if let Some(uc) = char::from_u32(combined) {
+                                                for _ in 0..11 {
+                                                    chars.next();
+                                                }
+                                                out.push(uc);
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if let Some(uc) = char::from_u32(code) {
                                 for _ in 0..5 {
                                     chars.next();
@@ -359,7 +385,11 @@ impl HotkeyConfigData {
             global_snipping: ini.get_string("Hotkey", "Snipping", &d.global_snipping),
             global_pin: ini.get_string("Hotkey", "Pin", &d.global_pin),
             global_full_screen: ini.get_string("Hotkey", "FullScreen", &d.global_full_screen),
-            snipping_select_all: ini.get_string("Hotkey", "SnippingSelectAll", &d.snipping_select_all),
+            snipping_select_all: ini.get_string(
+                "Hotkey",
+                "SnippingSelectAll",
+                &d.snipping_select_all,
+            ),
             snipping_undo: ini.get_string("Hotkey", "SnippingUndo", &d.snipping_undo),
             snipping_pin: ini.get_string("Hotkey", "SnippingPin", &d.snipping_pin),
             snipping_confirm: ini.get_string("Hotkey", "SnippingConfirm", &d.snipping_confirm),
@@ -520,19 +550,23 @@ impl AppConfig {
 
     pub fn from_ini(ini: &IniFile) -> Self {
         let d = Self::default();
-        let host = ini.get_string("NetworkProxy", "host", &d.proxy_host).trim().to_string();
+        let host = ini
+            .get_string("NetworkProxy", "host", &d.proxy_host)
+            .trim()
+            .to_string();
         let raw_port = ini.get_u16("NetworkProxy", "port", d.proxy_port);
-        let port = if raw_port == 0 { d.proxy_port } else { raw_port };
-        let ocr_pref = [
-            ini.get("Ocr", "PreferredEngine"),
-            ini.get("Ocr", "Engine"),
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .find(|s| !s.is_empty())
-        .unwrap_or(&d.ocr_preferred_engine)
-        .to_string();
+        let port = if raw_port == 0 {
+            d.proxy_port
+        } else {
+            raw_port
+        };
+        let ocr_pref = [ini.get("Ocr", "PreferredEngine"), ini.get("Ocr", "Engine")]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .unwrap_or(&d.ocr_preferred_engine)
+            .to_string();
         let trans_pref = [
             ini.get("Translation", "PreferredMode"),
             ini.get("Translation", "Engine"),
@@ -545,13 +579,30 @@ impl AppConfig {
         .to_string();
         Self {
             theme_mode: ThemeMode::from_str(&ini.get_string("Theme", "Mode", "Auto")),
-            enable_smart_snapping: ini.get_bool("Snapping", "EnableSmartSnapping", d.enable_smart_snapping),
-            text_commit_mode: ini.get_i32("Annotation", "TextCommitMode", d.text_commit_mode).clamp(0, 1),
-            formula_preferred_mode: ini.get_string("FormulaOcr", "PreferredMode", &d.formula_preferred_mode),
-            simple_tex_token: ini.get_string("FormulaOcr", "SimpleTexToken", "").trim().to_string(),
+            enable_smart_snapping: ini.get_bool(
+                "Snapping",
+                "EnableSmartSnapping",
+                d.enable_smart_snapping,
+            ),
+            text_commit_mode: ini
+                .get_i32("Annotation", "TextCommitMode", d.text_commit_mode)
+                .clamp(0, 1),
+            formula_preferred_mode: ini.get_string(
+                "FormulaOcr",
+                "PreferredMode",
+                &d.formula_preferred_mode,
+            ),
+            simple_tex_token: ini
+                .get_string("FormulaOcr", "SimpleTexToken", "")
+                .trim()
+                .to_string(),
             proxy_type: ProxyType::from_i32(ini.get_i32("NetworkProxy", "type", 0)),
             proxy_protocol: ProxyProtocol::from_i32(ini.get_i32("NetworkProxy", "protocol", 0)),
-            proxy_host: if host.is_empty() { "127.0.0.1".into() } else { host },
+            proxy_host: if host.is_empty() {
+                "127.0.0.1".into()
+            } else {
+                host
+            },
             proxy_port: port,
             download_threads: ini
                 .get_i32("Download", "Threads", DEFAULT_DOWNLOAD_THREADS as i32)
@@ -562,9 +613,19 @@ impl AppConfig {
                 "AutoReconnect",
                 d.download_auto_reconnect,
             ),
-            custom_save_dir: ini.get_string("SavePath", "CustomDirectory", "").trim().to_string(),
-            last_used_dir: ini.get_string("SavePath", "LastUsedDirectory", "").trim().to_string(),
-            remember_last_dir: ini.get_bool("SavePath", "RememberLastDirectory", d.remember_last_dir),
+            custom_save_dir: ini
+                .get_string("SavePath", "CustomDirectory", "")
+                .trim()
+                .to_string(),
+            last_used_dir: ini
+                .get_string("SavePath", "LastUsedDirectory", "")
+                .trim()
+                .to_string(),
+            remember_last_dir: ini.get_bool(
+                "SavePath",
+                "RememberLastDirectory",
+                d.remember_last_dir,
+            ),
             auto_check_update: ini.get_bool("Update", "AutoCheckOnStartup", d.auto_check_update),
             auto_start: ini.get_bool("Startup", "AutoStart", d.auto_start),
             silent_start: ini.get_bool("Startup", "SilentStart", d.silent_start),
@@ -582,14 +643,22 @@ impl AppConfig {
 
     pub fn write_into(&self, ini: &mut IniFile) {
         ini.set("Theme", "Mode", self.theme_mode.as_str());
-        ini.set_bool("Snapping", "EnableSmartSnapping", self.enable_smart_snapping);
+        ini.set_bool(
+            "Snapping",
+            "EnableSmartSnapping",
+            self.enable_smart_snapping,
+        );
         ini.set_i32("Annotation", "TextCommitMode", self.text_commit_mode);
         ini.set("FormulaOcr", "PreferredMode", &self.formula_preferred_mode);
         ini.set("FormulaOcr", "SimpleTexToken", self.simple_tex_token.trim());
         ini.set_i32("NetworkProxy", "type", self.proxy_type as i32);
         ini.set_i32("NetworkProxy", "protocol", self.proxy_protocol as i32);
         ini.set("NetworkProxy", "host", self.proxy_host.trim());
-        let port = if self.proxy_port == 0 { 7890 } else { self.proxy_port };
+        let port = if self.proxy_port == 0 {
+            7890
+        } else {
+            self.proxy_port
+        };
         ini.set_i32("NetworkProxy", "port", port as i32);
         ini.set_i32(
             "Download",
@@ -606,7 +675,11 @@ impl AppConfig {
         ini.set_bool("Startup", "SilentStart", self.silent_start);
         ini.set("Ocr", "PreferredEngine", &self.ocr_preferred_engine);
         ini.set("Ocr", "Engine", &self.ocr_preferred_engine);
-        ini.set("Translation", "PreferredMode", &self.translation_preferred_mode);
+        ini.set(
+            "Translation",
+            "PreferredMode",
+            &self.translation_preferred_mode,
+        );
         ini.set("Translation", "Engine", &self.translation_preferred_mode);
         self.hotkeys.save_into(ini);
     }
@@ -657,7 +730,10 @@ ToolRect=R
     #[test]
     fn test_unescape_raw_windows_path() {
         let ini = IniFile::parse("[SavePath]\nCustomDirectory=D:\\Users\\Test\\Pics\n");
-        assert_eq!(ini.get("SavePath", "CustomDirectory"), Some("D:\\Users\\Test\\Pics"));
+        assert_eq!(
+            ini.get("SavePath", "CustomDirectory"),
+            Some("D:\\Users\\Test\\Pics")
+        );
     }
 
     #[test]
@@ -684,17 +760,24 @@ ToolRect=R
 
     #[test]
     fn test_atomic_save_replaces_and_leaves_no_tmp() {
-        let tmp_dir = std::env::temp_dir().join(format!("scrshot_ini_atomic_{}", std::process::id()));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("scrshot_ini_atomic_{}", std::process::id()));
         let _ = fs::create_dir_all(&tmp_dir);
         let target = tmp_dir.join("scrshot.ini");
         let mut ini = IniFile::default();
         ini.set("Theme", "Mode", "Light");
         assert!(ini.save_to_path(&target).is_ok());
-        assert_eq!(IniFile::load_from_path(&target).get("Theme", "Mode"), Some("Light"));
+        assert_eq!(
+            IniFile::load_from_path(&target).get("Theme", "Mode"),
+            Some("Light")
+        );
 
         ini.set("Theme", "Mode", "Dark");
         assert!(ini.save_to_path(&target).is_ok());
-        assert_eq!(IniFile::load_from_path(&target).get("Theme", "Mode"), Some("Dark"));
+        assert_eq!(
+            IniFile::load_from_path(&target).get("Theme", "Mode"),
+            Some("Dark")
+        );
 
         let leftover_tmps: Vec<_> = fs::read_dir(&tmp_dir)
             .map(|rd| {
@@ -703,7 +786,10 @@ ToolRect=R
                     .collect()
             })
             .unwrap_or_default();
-        assert!(leftover_tmps.is_empty(), "leftover tmp files: {leftover_tmps:?}");
+        assert!(
+            leftover_tmps.is_empty(),
+            "leftover tmp files: {leftover_tmps:?}"
+        );
 
         let _ = fs::remove_file(&target);
         let _ = fs::remove_dir(&tmp_dir);
@@ -714,10 +800,16 @@ ToolRect=R
         assert_eq!(AppConfig::default().ocr_preferred_engine, "RapidOCR");
 
         let legacy_ocr = IniFile::parse("[Ocr]\nEngine=RapidOCR\n");
-        assert_eq!(AppConfig::from_ini(&legacy_ocr).ocr_preferred_engine, "RapidOCR");
+        assert_eq!(
+            AppConfig::from_ini(&legacy_ocr).ocr_preferred_engine,
+            "RapidOCR"
+        );
 
         let legacy_trans = IniFile::parse("[Translation]\nEngine=Offline\n");
-        assert_eq!(AppConfig::from_ini(&legacy_trans).translation_preferred_mode, "Offline");
+        assert_eq!(
+            AppConfig::from_ini(&legacy_trans).translation_preferred_mode,
+            "Offline"
+        );
     }
 
     #[test]
@@ -738,9 +830,26 @@ ToolRect=R
         assert!(!loaded.download_auto_reconnect);
 
         let low = IniFile::parse("[Download]\nThreads=0\n");
-        assert_eq!(AppConfig::from_ini(&low).download_threads, MIN_DOWNLOAD_THREADS);
+        assert_eq!(
+            AppConfig::from_ini(&low).download_threads,
+            MIN_DOWNLOAD_THREADS
+        );
 
         let high = IniFile::parse("[Download]\nThreads=99\n");
-        assert_eq!(AppConfig::from_ini(&high).download_threads, MAX_DOWNLOAD_THREADS);
+        assert_eq!(
+            AppConfig::from_ini(&high).download_threads,
+            MAX_DOWNLOAD_THREADS
+        );
+    }
+
+    #[test]
+    fn test_unescape_qt_surrogate_pair_and_nul_guard() {
+        assert_eq!(unescape_qt_ini_value(r"\xD83D\xDE00 ok"), "😀 ok");
+        assert_eq!(unescape_qt_ini_value(r"\x4F60\x597D"), "你好");
+        let nul = unescape_qt_ini_value(r"a\0b");
+        assert!(
+            !nul.contains('\0'),
+            "INI must not materialize NUL bytes: {nul:?}"
+        );
     }
 }

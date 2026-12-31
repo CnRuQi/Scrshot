@@ -1,28 +1,79 @@
 {
-  "name": "Scrshot CTranslate2 Offline NMT Plugin (EN↔ZH)",
-  "version": "2.0.0",
-  "engine": "translator-engine.exe",
-  "backend": "CTranslate2-Int8-NMT",
+  "name": "Scrshot Offline LLM Translation Plugin (Qwen3-0.6B)",
+  "version": "4.1.0",
+  "engine": "llama/llama-server.exe",
+  "backend": "llama.cpp-CPU-Q4_K_M",
+  "model": "Qwen3-0.6B Q4_K_M (GGUF)",
   "supported_languages": [
     {
       "from": "auto",
       "to": "zh",
-      "name": "自动检测 → 中文 (离线神经模型)"
-    },
-    {
-      "from": "en",
-      "to": "zh",
-      "name": "英语 → 中文 (离线神经模型)"
-    },
-    {
-      "from": "zh",
-      "to": "en",
-      "name": "中文 → 英语 (离线神经模型)"
+      "name": "自动检测 → 中文 (本地轻量大模型 Qwen3-0.6B)"
     },
     {
       "from": "auto",
       "to": "en",
-      "name": "自动检测 → 英语 (离线神经模型)"
+      "name": "自动检测 → 英语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "en",
+      "name": "中文 → 英语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "ja",
+      "name": "中文 → 日语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "ko",
+      "name": "中文 → 韩语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "ru",
+      "name": "中文 → 俄语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "fr",
+      "name": "中文 → 法语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "zh",
+      "to": "de",
+      "name": "中文 → 德语 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "en",
+      "to": "zh",
+      "name": "英语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "ja",
+      "to": "zh",
+      "name": "日语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "ko",
+      "to": "zh",
+      "name": "韩语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "ru",
+      "to": "zh",
+      "name": "俄语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "fr",
+      "to": "zh",
+      "name": "法语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
+    },
+    {
+      "from": "de",
+      "to": "zh",
+      "name": "德语 → 中文 (本地轻量大模型 Qwen3-0.6B)"
     }
   ]
 }

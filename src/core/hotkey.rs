@@ -40,7 +40,10 @@ pub fn parse_hotkey(seq: &str) -> Option<KeyCombo> {
         }
     }
 
-    vk.map(|code| KeyCombo { modifiers, vk: code })
+    vk.map(|code| KeyCombo {
+        modifiers,
+        vk: code,
+    })
 }
 
 fn parse_key_token(lower: &str) -> Option<u32> {
@@ -86,8 +89,13 @@ fn parse_key_token(lower: &str) -> Option<u32> {
         "period" | "." => Some(0xBE),
         "slash" | "/" => Some(0xBF),
         _ => {
-            if let Some(hex) = lower.strip_prefix("key(0x").and_then(|s| s.strip_suffix(')')) {
-                u32::from_str_radix(hex, 16).ok().filter(|&v| v > 0 && v <= 0xFF)
+            if let Some(hex) = lower
+                .strip_prefix("key(0x")
+                .and_then(|s| s.strip_suffix(')'))
+            {
+                u32::from_str_radix(hex, 16)
+                    .ok()
+                    .filter(|&v| v > 0 && v <= 0xFF)
             } else {
                 None
             }

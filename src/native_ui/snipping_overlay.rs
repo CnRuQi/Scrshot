@@ -1,4 +1,6 @@
-use crate::core::char_edit::{analyze_char_font, find_char_unit_at, inpaint_char, segment_all_lines, SingleCharUnit};
+use crate::core::char_edit::{
+    analyze_char_font, find_char_unit_at, inpaint_char, segment_all_lines, SingleCharUnit,
+};
 use crate::core::clipboard::{set_clipboard_bgra, set_clipboard_text};
 use crate::core::config::{AppConfig, HotkeyConfigData};
 use crate::core::hotkey::{
@@ -100,7 +102,8 @@ const STROKE_PRESETS: [(f32, f32, &str); 3] = [
 pub const WM_OVERLAY_CHARS_READY: u32 = 0x8000 + 21;
 
 static OCR_GEN: AtomicU64 = AtomicU64::new(0);
-static PENDING_CHARS: std::sync::Mutex<Option<(u64, Vec<SingleCharUnit>)>> = std::sync::Mutex::new(None);
+static PENDING_CHARS: std::sync::Mutex<Option<(u64, Vec<SingleCharUnit>)>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(windows)]
 #[derive(Default)]
@@ -249,7 +252,10 @@ fn active_monitor_bounds_and_scale(st: &OverlayState, use_selection: bool) -> (R
 #[cfg(windows)]
 fn take_char_editor_handles(
     st: &mut OverlayState,
-) -> (Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>) {
+) -> (
+    Option<windows::Win32::Foundation::HWND>,
+    Option<windows::Win32::Graphics::Gdi::HFONT>,
+) {
     st.editing_char = None;
     st.char_bar_btns.clear();
     st.char_bar_rect = RectI::default();
@@ -260,7 +266,10 @@ fn take_char_editor_handles(
 #[cfg(windows)]
 fn reset_char_state(
     st: &mut OverlayState,
-) -> (Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>) {
+) -> (
+    Option<windows::Win32::Foundation::HWND>,
+    Option<windows::Win32::Graphics::Gdi::HFONT>,
+) {
     OCR_GEN.fetch_add(1, Ordering::SeqCst);
     st.ocr_running = false;
     st.char_units.clear();
@@ -288,8 +297,12 @@ fn destroy_editor_handles(
 #[cfg(windows)]
 pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
     use windows::core::PCWSTR;
-    use windows::Win32::Graphics::Direct2D::{D2D1CreateFactory, D2D1_FACTORY_TYPE_SINGLE_THREADED, ID2D1Factory};
-    use windows::Win32::Graphics::DirectWrite::{DWriteCreateFactory, IDWriteFactory, DWRITE_FACTORY_TYPE_SHARED};
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1CreateFactory, ID2D1Factory, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    };
+    use windows::Win32::Graphics::DirectWrite::{
+        DWriteCreateFactory, IDWriteFactory, DWRITE_FACTORY_TYPE_SHARED,
+    };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -313,7 +326,10 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
     let (cx_phys, cy_phys) = cursor_pos_physical();
     let monitors = enumerate_monitors();
     let full = RectI::new(0, 0, snapshot.width as i32, snapshot.height as i32);
-    let rel_cursor = (cx_phys - snapshot.physical_rect.x, cy_phys - snapshot.physical_rect.y);
+    let rel_cursor = (
+        cx_phys - snapshot.physical_rect.x,
+        cy_phys - snapshot.physical_rect.y,
+    );
     let (_, scale) = monitor_bounds_and_scale(
         &monitors,
         snapshot.physical_rect,
@@ -331,10 +347,13 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
         Vec::new()
     };
 
-    let Ok(d2d) = (unsafe { D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }) else {
+    let Ok(d2d) =
+        (unsafe { D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) })
+    else {
         return;
     };
-    let Ok(dw) = (unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }) else {
+    let Ok(dw) = (unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) })
+    else {
         return;
     };
 
@@ -448,7 +467,15 @@ pub fn start_snipping(callbacks: Arc<dyn OverlayCallbacks>) {
 
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), pr.x, pr.y, pr.w, pr.h, SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            pr.x,
+            pr.y,
+            pr.w,
+            pr.h,
+            SWP_SHOWWINDOW,
+        );
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
     }
@@ -487,10 +514,13 @@ pub fn close_overlay() {
 
 #[cfg(windows)]
 fn ensure_rt(st: &mut OverlayState) -> bool {
-    use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT, D2D_SIZE_U};
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
+    };
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_PROPERTIES, D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
-        D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
+        D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1_RENDER_TARGET_USAGE_NONE,
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
@@ -526,7 +556,10 @@ fn ensure_rt(st: &mut OverlayState) -> bool {
     };
     let hrtp = D2D1_HWND_RENDER_TARGET_PROPERTIES {
         hwnd: st.hwnd,
-        pixelSize: D2D_SIZE_U { width: w, height: h },
+        pixelSize: D2D_SIZE_U {
+            width: w,
+            height: h,
+        },
         presentOptions: D2D1_PRESENT_OPTIONS_NONE,
     };
     let Ok(rt) = (unsafe { st.d2d.CreateHwndRenderTarget(&rtp, &hrtp) }) else {
@@ -542,7 +575,10 @@ fn ensure_rt(st: &mut OverlayState) -> bool {
     };
     let Ok(bmp) = (unsafe {
         rt.CreateBitmap(
-            D2D_SIZE_U { width: w, height: h },
+            D2D_SIZE_U {
+                width: w,
+                height: h,
+            },
             Some(st.snapshot.bgra.as_ptr().cast()),
             (st.snapshot.width * 4) as u32,
             &bmp_props,
@@ -568,17 +604,30 @@ fn get_or_render_icon(
     }
     let rt = st.rt.as_ref()?;
     let bgra = render_svg_bgra(name, size_px, rgb)?;
-    use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U};
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
+    };
     use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_PROPERTIES;
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     let props = D2D1_BITMAP_PROPERTIES {
-        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
         dpiX: 96.0,
         dpiY: 96.0,
     };
     let bmp = unsafe {
-        rt.CreateBitmap(D2D_SIZE_U { width: size_px, height: size_px }, Some(bgra.as_ptr().cast()), size_px * 4, &props)
-            .ok()?
+        rt.CreateBitmap(
+            D2D_SIZE_U {
+                width: size_px,
+                height: size_px,
+            },
+            Some(bgra.as_ptr().cast()),
+            size_px * 4,
+            &props,
+        )
+        .ok()?
     };
     st.icon_cache.insert(key, bmp.clone());
     Some(bmp)
@@ -677,7 +726,10 @@ fn ensure_text_formats(st: &mut OverlayState) {
 
 #[cfg(windows)]
 fn shows_color_bar(tool: ToolAction) -> bool {
-    matches!(tool, ToolAction::Rect | ToolAction::Arrow | ToolAction::Pencil | ToolAction::Text)
+    matches!(
+        tool,
+        ToolAction::Rect | ToolAction::Arrow | ToolAction::Pencil | ToolAction::Text
+    )
 }
 
 #[cfg(windows)]
@@ -703,10 +755,22 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
     let defs: &[Option<(TbAction, &'static str, &'static str)>] = &[
         Some((TbAction::Tool(ToolAction::Rect), "tool_rect", "矩形标注")),
         Some((TbAction::Tool(ToolAction::Arrow), "tool_arrow", "箭头标注")),
-        Some((TbAction::Tool(ToolAction::Pencil), "tool_pencil", "自由画笔")),
+        Some((
+            TbAction::Tool(ToolAction::Pencil),
+            "tool_pencil",
+            "自由画笔",
+        )),
         Some((TbAction::Tool(ToolAction::Text), "tool_text", "文字标注")),
-        Some((TbAction::Tool(ToolAction::Mosaic), "tool_mosaic", "马赛克遮罩")),
-        Some((TbAction::Tool(ToolAction::CharEdit), "tool_char_edit", "单字修改")),
+        Some((
+            TbAction::Tool(ToolAction::Mosaic),
+            "tool_mosaic",
+            "马赛克遮罩",
+        )),
+        Some((
+            TbAction::Tool(ToolAction::CharEdit),
+            "tool_char_edit",
+            "单字修改",
+        )),
         None,
         Some((TbAction::Ocr, "tool_ocr", "提取图中文字")),
         Some((TbAction::Formula, "tool_formula", "数学公式识别")),
@@ -731,8 +795,16 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
     row1_w -= gap;
     let row1_h = btn_sz + pad * 2;
     let row2_on = shows_color_bar(st.current_tool);
-    let row2_h = if row2_on { (32.0 * sc).round() as i32 } else { 0 };
-    let row_gap = if row2_on { (6.0 * sc).round() as i32 } else { 0 };
+    let row2_h = if row2_on {
+        (32.0 * sc).round() as i32
+    } else {
+        0
+    };
+    let row_gap = if row2_on {
+        (6.0 * sc).round() as i32
+    } else {
+        0
+    };
 
     // Determine boundary monitor from cached monitor list (no EnumDisplayMonitors per move)
     let norm = st.selection.normalized();
@@ -775,7 +847,10 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
     if row2_on {
         let ry = y + row1_h + row_gap;
         let row2_w = ((360.0 * sc).round() as i32).min((boundary.w - 16).max(200));
-        let rx = (x + row1_w - row2_w).clamp(boundary.x + 8, (boundary.right() - row2_w - 8).max(boundary.x + 8));
+        let rx = (x + row1_w - row2_w).clamp(
+            boundary.x + 8,
+            (boundary.right() - row2_w - 8).max(boundary.x + 8),
+        );
         st.tb_row2_rect = RectI::new(rx, ry, row2_w, row2_h);
 
         let dot_sz = (20.0 * sc).round() as i32;
@@ -783,14 +858,25 @@ fn compute_toolbar_layout(st: &mut OverlayState) {
         let mut dx = rx + (10.0 * sc).round() as i32;
         let dy = ry + (row2_h - dot_sz) / 2;
         for &c in &COLOR_PRESETS {
-            st.tb_color_rects.push((c, RectI::new(dx, dy, dot_sz, dot_sz)));
+            st.tb_color_rects
+                .push((c, RectI::new(dx, dy, dot_sz, dot_sz)));
             dx += dot_sz + dot_gap;
         }
         let custom_sz = (24.0 * sc).round() as i32;
-        st.tb_custom_color_rect = RectI::new(dx + (2.0 * sc).round() as i32, ry + (row2_h - custom_sz) / 2, custom_sz, custom_sz);
+        st.tb_custom_color_rect = RectI::new(
+            dx + (2.0 * sc).round() as i32,
+            ry + (row2_h - custom_sz) / 2,
+            custom_sz,
+            custom_sz,
+        );
         let mut sx = st.tb_custom_color_rect.right() + (14.0 * sc).round() as i32;
         for &(sw, fs, icon) in &STROKE_PRESETS {
-            st.tb_stroke_rects.push((sw, fs, icon, RectI::new(sx, ry + (row2_h - custom_sz) / 2, custom_sz, custom_sz)));
+            st.tb_stroke_rects.push((
+                sw,
+                fs,
+                icon,
+                RectI::new(sx, ry + (row2_h - custom_sz) / 2, custom_sz, custom_sz),
+            ));
             sx += custom_sz + (5.0 * sc).round() as i32;
         }
     }
@@ -821,11 +907,17 @@ fn toolbar_tooltip(button: &TbButton, hk: &HotkeyConfigData) -> String {
     let target = Some(button.action);
     for &(_, configured, builtin) in bindings.iter().filter(|(action, _, _)| *action == target) {
         for key in [configured, builtin].into_iter().filter_map(parse_hotkey) {
-            let mods = if matches!(key.vk, 0x1B | 0x72 | 0x0D | 0x09) { 0 } else { key.modifiers };
+            let mods = if matches!(key.vk, 0x1B | 0x72 | 0x0D | 0x09) {
+                0
+            } else {
+                key.modifiers
+            };
             let first = bindings.iter().find(|(_, custom, default)| {
-                matches_hotkey(key.vk, key.modifiers, custom) || matches_hotkey(key.vk, mods, default)
+                matches_hotkey(key.vk, key.modifiers, custom)
+                    || matches_hotkey(key.vk, mods, default)
             });
-            if key.modifiers & MOD_WIN == 0 && first.is_some_and(|(action, _, _)| *action == target) {
+            if key.modifiers & MOD_WIN == 0 && first.is_some_and(|(action, _, _)| *action == target)
+            {
                 let label = format_hotkey(key).replace("Return", "Enter");
                 return format!("{}   {}", button.tooltip, label);
             }
@@ -862,7 +954,10 @@ fn tooltip_layout(
     button: &TbButton,
     max_width: f32,
     height: f32,
-) -> Option<(windows::Win32::Graphics::DirectWrite::IDWriteTextLayout, f32)> {
+) -> Option<(
+    windows::Win32::Graphics::DirectWrite::IDWriteTextLayout,
+    f32,
+)> {
     let fmt = st.text_fmts.tooltip.as_ref()?;
     let tip = if st.copy_failed {
         "复制失败，点击完成重试".to_owned()
@@ -874,7 +969,9 @@ fn tooltip_layout(
         let layout = st.dw.CreateTextLayout(&text, fmt, max_width, height).ok()?;
         let mut metrics = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default();
         layout.GetMetrics(&mut metrics).ok()?;
-        let width = (metrics.width.ceil() + 18.0 * st.scale).max(52.0 * st.scale).min(max_width);
+        let width = (metrics.width.ceil() + 18.0 * st.scale)
+            .max(52.0 * st.scale)
+            .min(max_width);
         layout.SetMaxWidth(width).ok()?;
         Some((layout, width))
     }
@@ -883,20 +980,23 @@ fn tooltip_layout(
 #[cfg(windows)]
 fn paint_overlay() {
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
         D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
     };
     use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
+    use windows_numerics::Vector2;
 
     OVERLAY.with(|cell| {
-        let Ok(mut opt) = cell.try_borrow_mut() else { return };
+        let Ok(mut opt) = cell.try_borrow_mut() else {
+            return;
+        };
         let Some(st) = opt.as_mut() else { return };
         if !ensure_rt(st) {
             return;
         }
-        let (mon_bounds, mon_scale) = active_monitor_bounds_and_scale(st, st.state == SnippingState::Selected);
+        let (mon_bounds, mon_scale) =
+            active_monitor_bounds_and_scale(st, st.state == SnippingState::Selected);
         st.scale = mon_scale;
         ensure_text_formats(st);
         compute_toolbar_layout(st);
@@ -920,8 +1020,20 @@ fn paint_overlay() {
             let hovered = st.tb_hover_idx == Some(*i);
             let active = matches!(action, TbAction::Tool(t) if *t == st.current_tool);
             let fg = match action {
-                TbAction::Cancel => if hovered { 0xFFFFFF } else { pal.danger_text },
-                TbAction::Confirm => if hovered { 0xFFFFFF } else { pal.success_text },
+                TbAction::Cancel => {
+                    if hovered {
+                        0xFFFFFF
+                    } else {
+                        pal.danger_text
+                    }
+                }
+                TbAction::Confirm => {
+                    if hovered {
+                        0xFFFFFF
+                    } else {
+                        pal.success_text
+                    }
+                }
                 _ => {
                     if active {
                         0xFFFFFF
@@ -935,7 +1047,12 @@ fn paint_overlay() {
             btn_bitmaps.push(get_or_render_icon(st, icon_name, icon_px, fg));
         }
         let palette_bmp = if shows_color_bar(st.current_tool) {
-            get_or_render_icon(st, "tool_palette", (15.0 * sc).round() as u32, pal.text_primary)
+            get_or_render_icon(
+                st,
+                "tool_palette",
+                (15.0 * sc).round() as u32,
+                pal.text_primary,
+            )
         } else {
             None
         };
@@ -947,12 +1064,25 @@ fn paint_overlay() {
         }
 
         let Some(rt) = st.rt.as_ref() else { return };
-        let Some(bg_bmp) = st.bg_bmp.as_ref() else { return };
+        let Some(bg_bmp) = st.bg_bmp.as_ref() else {
+            return;
+        };
 
         unsafe {
             rt.BeginDraw();
             // 1. Original crisp screenshot 1:1
-            rt.DrawBitmap(bg_bmp, Some(&D2D_RECT_F { left: 0.0, top: 0.0, right: fw, bottom: fh }), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+            rt.DrawBitmap(
+                bg_bmp,
+                Some(&D2D_RECT_F {
+                    left: 0.0,
+                    top: 0.0,
+                    right: fw,
+                    bottom: fh,
+                }),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                None,
+            );
 
             // 2. Dim mask outside selection
             if let Ok(mask_b) = rt.CreateSolidColorBrush(&d2d_color(0x000000, 0.42), None) {
@@ -961,20 +1091,71 @@ fn paint_overlay() {
                     let sy = norm.y as f32;
                     let sr = norm.right() as f32;
                     let sb = norm.bottom() as f32;
-                    rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: 0.0, right: fw, bottom: sy }, &mask_b);
-                    rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: sb, right: fw, bottom: fh }, &mask_b);
-                    rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: sy, right: sx, bottom: sb }, &mask_b);
-                    rt.FillRectangle(&D2D_RECT_F { left: sr, top: sy, right: fw, bottom: sb }, &mask_b);
+                    rt.FillRectangle(
+                        &D2D_RECT_F {
+                            left: 0.0,
+                            top: 0.0,
+                            right: fw,
+                            bottom: sy,
+                        },
+                        &mask_b,
+                    );
+                    rt.FillRectangle(
+                        &D2D_RECT_F {
+                            left: 0.0,
+                            top: sb,
+                            right: fw,
+                            bottom: fh,
+                        },
+                        &mask_b,
+                    );
+                    rt.FillRectangle(
+                        &D2D_RECT_F {
+                            left: 0.0,
+                            top: sy,
+                            right: sx,
+                            bottom: sb,
+                        },
+                        &mask_b,
+                    );
+                    rt.FillRectangle(
+                        &D2D_RECT_F {
+                            left: sr,
+                            top: sy,
+                            right: fw,
+                            bottom: sb,
+                        },
+                        &mask_b,
+                    );
                 } else {
-                    rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: 0.0, right: fw, bottom: fh }, &mask_b);
+                    rt.FillRectangle(
+                        &D2D_RECT_F {
+                            left: 0.0,
+                            top: 0.0,
+                            right: fw,
+                            bottom: fh,
+                        },
+                        &mask_b,
+                    );
                 }
             }
 
             // 3. Smart snap candidate highlight (Idle state)
             if st.state == SnippingState::Idle && st.smart_enabled {
                 if let Some(&cand) = st.smart_candidates.get(st.candidate_idx) {
-                    let cr = D2D_RECT_F { left: cand.x as f32, top: cand.y as f32, right: cand.right() as f32, bottom: cand.bottom() as f32 };
-                    rt.DrawBitmap(bg_bmp, Some(&cr), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&cr));
+                    let cr = D2D_RECT_F {
+                        left: cand.x as f32,
+                        top: cand.y as f32,
+                        right: cand.right() as f32,
+                        bottom: cand.bottom() as f32,
+                    };
+                    rt.DrawBitmap(
+                        bg_bmp,
+                        Some(&cr),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        Some(&cr),
+                    );
                     if let (Ok(fill), Ok(stroke)) = (
                         rt.CreateSolidColorBrush(&d2d_color(pal.primary, 0.14), None),
                         rt.CreateSolidColorBrush(&d2d_color(pal.primary, 0.95), None),
@@ -990,8 +1171,17 @@ fn paint_overlay() {
             if st.is_drawing {
                 match st.current_tool {
                     ToolAction::Rect => {
-                        let r = RectI::new(st.annot_start.0, st.annot_start.1, st.annot_curr.0 - st.annot_start.0, st.annot_curr.1 - st.annot_start.1);
-                        let item = Annotation::Rect { rect: r, color: st.annot_color, width: st.annot_stroke };
+                        let r = RectI::new(
+                            st.annot_start.0,
+                            st.annot_start.1,
+                            st.annot_curr.0 - st.annot_start.0,
+                            st.annot_curr.1 - st.annot_start.1,
+                        );
+                        let item = Annotation::Rect {
+                            rect: r,
+                            color: st.annot_color,
+                            width: st.annot_stroke,
+                        };
                         draw_single_annotation_d2d(rt, &st.dw, &item, 0.0, 0.0);
                     }
                     ToolAction::Arrow => {
@@ -1004,13 +1194,34 @@ fn paint_overlay() {
                         draw_single_annotation_d2d(rt, &st.dw, &item, 0.0, 0.0);
                     }
                     ToolAction::Pencil => {
-                        let item = Annotation::Pencil { points: st.pencil_pts.clone(), color: st.annot_color, width: st.annot_stroke };
+                        let item = Annotation::Pencil {
+                            points: st.pencil_pts.clone(),
+                            color: st.annot_color,
+                            width: st.annot_stroke,
+                        };
                         draw_single_annotation_d2d(rt, &st.dw, &item, 0.0, 0.0);
                     }
                     ToolAction::Mosaic => {
-                        let r = RectI::new(st.annot_start.0, st.annot_start.1, st.annot_curr.0 - st.annot_start.0, st.annot_curr.1 - st.annot_start.1).normalized();
-                        if let Ok(b) = rt.CreateSolidColorBrush(&d2d_color(pal.primary, 0.9), None) {
-                            rt.DrawRectangle(&D2D_RECT_F { left: r.x as f32, top: r.y as f32, right: r.right() as f32, bottom: r.bottom() as f32 }, &b, 1.5, None);
+                        let r = RectI::new(
+                            st.annot_start.0,
+                            st.annot_start.1,
+                            st.annot_curr.0 - st.annot_start.0,
+                            st.annot_curr.1 - st.annot_start.1,
+                        )
+                        .normalized();
+                        if let Ok(b) = rt.CreateSolidColorBrush(&d2d_color(pal.primary, 0.9), None)
+                        {
+                            rt.DrawRectangle(
+                                &D2D_RECT_F {
+                                    left: r.x as f32,
+                                    top: r.y as f32,
+                                    right: r.right() as f32,
+                                    bottom: r.bottom() as f32,
+                                },
+                                &b,
+                                1.5,
+                                None,
+                            );
                         }
                     }
                     _ => {}
@@ -1047,17 +1258,34 @@ fn paint_overlay() {
                     rt.CreateSolidColorBrush(&d2d_color(pal.primary, 1.0), None),
                     rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, 1.0), None),
                 ) {
-                    let sr = D2D_RECT_F { left: norm.x as f32, top: norm.y as f32, right: norm.right() as f32, bottom: norm.bottom() as f32 };
+                    let sr = D2D_RECT_F {
+                        left: norm.x as f32,
+                        top: norm.y as f32,
+                        right: norm.right() as f32,
+                        bottom: norm.bottom() as f32,
+                    };
                     rt.DrawRectangle(&sr, &accent, 1.8, None);
 
                     let hs = 4.0 * sc;
                     let (cx, cy) = norm.center();
                     for (hx, hy) in [
-                        (norm.x, norm.y), (cx, norm.y), (norm.right(), norm.y),
-                        (norm.right(), cy), (norm.right(), norm.bottom()), (cx, norm.bottom()),
-                        (norm.x, norm.bottom()), (norm.x, cy),
+                        (norm.x, norm.y),
+                        (cx, norm.y),
+                        (norm.right(), norm.y),
+                        (norm.right(), cy),
+                        (norm.right(), norm.bottom()),
+                        (cx, norm.bottom()),
+                        (norm.x, norm.bottom()),
+                        (norm.x, cy),
                     ] {
-                        let e = D2D1_ELLIPSE { point: Vector2 { X: hx as f32, Y: hy as f32 }, radiusX: hs, radiusY: hs };
+                        let e = D2D1_ELLIPSE {
+                            point: Vector2 {
+                                X: hx as f32,
+                                Y: hy as f32,
+                            },
+                            radiusX: hs,
+                            radiusY: hs,
+                        };
                         rt.FillEllipse(&e, &white);
                         rt.DrawEllipse(&e, &accent, 1.5, None);
                     }
@@ -1066,9 +1294,16 @@ fn paint_overlay() {
                     let bounds = if mon_bounds.contains(norm.x, norm.y) {
                         mon_bounds
                     } else {
-                        let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                        let full =
+                            RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
                         let corner = RectI::new(norm.x, norm.y, 1, 1);
-                        monitor_bounds_and_scale(&st.monitors, st.snapshot.physical_rect, full, corner).0
+                        monitor_bounds_and_scale(
+                            &st.monitors,
+                            st.snapshot.physical_rect,
+                            full,
+                            corner,
+                        )
+                        .0
                     };
                     let badge_txt = format!("{} × {}", norm.w, norm.h);
                     let inset = 4.0 * sc;
@@ -1077,25 +1312,58 @@ fn paint_overlay() {
                     let bw = ((badge_txt.chars().count() as f32 * 7.0 + 16.0).max(84.0) * sc)
                         .min((bounds.w as f32 - 2.0 * inset).max(1.0));
                     let bh = 22.0 * sc;
-                    let bx = (norm.x as f32).clamp(min_x, (bounds.right() as f32 - bw - inset).max(min_x));
+                    let bx = (norm.x as f32)
+                        .clamp(min_x, (bounds.right() as f32 - bw - inset).max(min_x));
                     let above = norm.y as f32 - bh - 6.0 * sc;
-                    let by = if above >= min_y { above } else { norm.y as f32 + 6.0 * sc };
+                    let by = if above >= min_y {
+                        above
+                    } else {
+                        norm.y as f32 + 6.0 * sc
+                    };
                     let by = by.clamp(min_y, (bounds.bottom() as f32 - bh - inset).max(min_y));
-                    let br = D2D_RECT_F { left: bx, top: by, right: bx + bw, bottom: by + bh };
+                    let br = D2D_RECT_F {
+                        left: bx,
+                        top: by,
+                        right: bx + bw,
+                        bottom: by + bh,
+                    };
                     let alpha = if st.reduce_transparency { 1.0 } else { 0.85 };
-                    if let Ok(bg_badge) = rt.CreateSolidColorBrush(&d2d_color(0x141416, alpha), None) {
-                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: 6.0 * sc, radiusY: 6.0 * sc }, &bg_badge);
+                    if let Ok(bg_badge) =
+                        rt.CreateSolidColorBrush(&d2d_color(0x141416, alpha), None)
+                    {
+                        rt.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: br,
+                                radiusX: 6.0 * sc,
+                                radiusY: 6.0 * sc,
+                            },
+                            &bg_badge,
+                        );
                     }
                     if let Some(fmt) = st.text_fmts.size_badge.as_ref() {
                         let tw: Vec<u16> = badge_txt.encode_utf16().collect();
-                        rt.DrawText(&tw, fmt, &br, &white, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                        rt.DrawText(
+                            &tw,
+                            fmt,
+                            &br,
+                            &white,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                            DWRITE_MEASURING_MODE_NATURAL,
+                        );
                     }
                 }
             }
 
             // 7. Magnifier (Idle or Selecting)
             if st.state == SnippingState::Idle || st.state == SnippingState::Selecting {
-                draw_magnifier(rt, &pal, st.text_fmts.magnifier.as_ref(), &st.snapshot, bg_bmp, (mon_bounds, st.cursor_pos, sc, st.reduce_transparency));
+                draw_magnifier(
+                    rt,
+                    &pal,
+                    st.text_fmts.magnifier.as_ref(),
+                    &st.snapshot,
+                    bg_bmp,
+                    (mon_bounds, st.cursor_pos, sc, st.reduce_transparency),
+                );
             }
 
             // 8. Floating glass-inspired Toolbar (Selected)
@@ -1103,14 +1371,24 @@ fn paint_overlay() {
                 let panel_alpha = if st.reduce_transparency { 1.0 } else { 0.94 };
                 let hl_alpha = if st.is_dark { 0.10 } else { 0.68 };
                 let r1 = st.tb_row1_rect;
-                let tr1 = D2D_RECT_F { left: r1.x as f32, top: r1.y as f32, right: r1.right() as f32, bottom: r1.bottom() as f32 };
+                let tr1 = D2D_RECT_F {
+                    left: r1.x as f32,
+                    top: r1.y as f32,
+                    right: r1.right() as f32,
+                    bottom: r1.bottom() as f32,
+                };
                 for step in (1..=3).rev() {
                     let expand = step as f32 * 1.6 * sc;
                     let a = (if st.is_dark { 0.12 } else { 0.055 }) * (1.0 - step as f32 / 4.0);
                     if let Ok(sh) = rt.CreateSolidColorBrush(&d2d_color(0x000000, a), None) {
                         rt.FillRoundedRectangle(
                             &D2D1_ROUNDED_RECT {
-                                rect: D2D_RECT_F { left: tr1.left - expand, top: tr1.top - expand * 0.4 + 1.8 * sc, right: tr1.right + expand, bottom: tr1.bottom + expand + 1.8 * sc },
+                                rect: D2D_RECT_F {
+                                    left: tr1.left - expand,
+                                    top: tr1.top - expand * 0.4 + 1.8 * sc,
+                                    right: tr1.right + expand,
+                                    bottom: tr1.bottom + expand + 1.8 * sc,
+                                },
                                 radiusX: 12.0 * sc + expand * 0.45,
                                 radiusY: 12.0 * sc + expand * 0.45,
                             },
@@ -1123,15 +1401,37 @@ fn paint_overlay() {
                     rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
                     rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                 ) {
-                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr1, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bg);
+                    rt.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: tr1,
+                            radiusX: 12.0 * sc,
+                            radiusY: 12.0 * sc,
+                        },
+                        &bg,
+                    );
                     rt.DrawLine(
-                        Vector2 { X: tr1.left + 12.0 * sc, Y: tr1.top + 1.0 },
-                        Vector2 { X: tr1.right - 12.0 * sc, Y: tr1.top + 1.0 },
+                        Vector2 {
+                            X: tr1.left + 12.0 * sc,
+                            Y: tr1.top + 1.0,
+                        },
+                        Vector2 {
+                            X: tr1.right - 12.0 * sc,
+                            Y: tr1.top + 1.0,
+                        },
                         &hl,
                         1.0,
                         None,
                     );
-                    rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr1, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bd, 1.0, None);
+                    rt.DrawRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: tr1,
+                            radiusX: 12.0 * sc,
+                            radiusY: 12.0 * sc,
+                        },
+                        &bd,
+                        1.0,
+                        None,
+                    );
                 }
 
                 // Group separators
@@ -1139,7 +1439,19 @@ fn paint_overlay() {
                     for idx in [5usize, 9usize] {
                         if let Some(b) = st.tb_buttons.get(idx) {
                             let sx = b.rect.right() as f32 + 6.0 * sc;
-                            rt.DrawLine(Vector2 { X: sx, Y: r1.y as f32 + 8.0 * sc }, Vector2 { X: sx, Y: r1.bottom() as f32 - 8.0 * sc }, &div, 1.0, None);
+                            rt.DrawLine(
+                                Vector2 {
+                                    X: sx,
+                                    Y: r1.y as f32 + 8.0 * sc,
+                                },
+                                Vector2 {
+                                    X: sx,
+                                    Y: r1.bottom() as f32 - 8.0 * sc,
+                                },
+                                &div,
+                                1.0,
+                                None,
+                            );
                         }
                     }
                 }
@@ -1149,11 +1461,27 @@ fn paint_overlay() {
                     let pressed = st.tb_pressed_idx == Some(*i) && hovered;
                     let active = matches!(action, TbAction::Tool(t) if *t == st.current_tool);
                     let bg_hex = match action {
-                        TbAction::Cancel => Some(if pressed { pal.danger_hover } else if hovered { pal.danger } else { pal.danger_soft }),
-                        TbAction::Confirm => Some(if pressed { pal.success_pressed } else if hovered { pal.success } else { pal.success_soft }),
+                        TbAction::Cancel => Some(if pressed {
+                            pal.danger_hover
+                        } else if hovered {
+                            pal.danger
+                        } else {
+                            pal.danger_soft
+                        }),
+                        TbAction::Confirm => Some(if pressed {
+                            pal.success_pressed
+                        } else if hovered {
+                            pal.success
+                        } else {
+                            pal.success_soft
+                        }),
                         _ => {
                             if active {
-                                Some(if pressed { pal.primary_pressed } else { pal.primary })
+                                Some(if pressed {
+                                    pal.primary_pressed
+                                } else {
+                                    pal.primary
+                                })
                             } else if pressed {
                                 Some(pal.control_pressed)
                             } else if hovered {
@@ -1163,16 +1491,39 @@ fn paint_overlay() {
                             }
                         }
                     };
-                    let br = D2D_RECT_F { left: rect.x as f32, top: rect.y as f32, right: rect.right() as f32, bottom: rect.bottom() as f32 };
+                    let br = D2D_RECT_F {
+                        left: rect.x as f32,
+                        top: rect.y as f32,
+                        right: rect.right() as f32,
+                        bottom: rect.bottom() as f32,
+                    };
                     if let Some(hex) = bg_hex {
                         if let Ok(bb) = rt.CreateSolidColorBrush(&d2d_color(hex, 1.0), None) {
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: 8.0 * sc, radiusY: 8.0 * sc }, &bb);
+                            rt.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: br,
+                                    radiusX: 8.0 * sc,
+                                    radiusY: 8.0 * sc,
+                                },
+                                &bb,
+                            );
                         }
                     }
                     if let Some(Some(bmp)) = btn_bitmaps.get(*i) {
                         let pad_i = (rect.w as f32 - icon_px as f32) * 0.5;
-                        let ir = D2D_RECT_F { left: br.left + pad_i, top: br.top + pad_i, right: br.right - pad_i, bottom: br.bottom - pad_i };
-                        rt.DrawBitmap(bmp, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                        let ir = D2D_RECT_F {
+                            left: br.left + pad_i,
+                            top: br.top + pad_i,
+                            right: br.right - pad_i,
+                            bottom: br.bottom - pad_i,
+                        };
+                        rt.DrawBitmap(
+                            bmp,
+                            Some(&ir),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        );
                     }
                 }
 
@@ -1191,28 +1542,69 @@ fn paint_overlay() {
                         let tx = (hb.rect.center().0 as f32 - tw_px * 0.5).clamp(min_x, max_x);
                         let mut ty = r1.y as f32 - th_px - 6.0 * sc;
                         if ty < mon_bounds.y as f32 + 4.0 {
-                            let max_y = (mon_bounds.bottom() as f32 - th_px - 4.0).max(mon_bounds.y as f32 + 4.0);
+                            let max_y = (mon_bounds.bottom() as f32 - th_px - 4.0)
+                                .max(mon_bounds.y as f32 + 4.0);
                             ty = (st.tb_rect.bottom() as f32 + 6.0 * sc).min(max_y);
                         }
-                        let tr = D2D_RECT_F { left: tx, top: ty, right: tx + tw_px, bottom: ty + th_px };
-                        let bg_color = if st.copy_failed { pal.danger_soft } else { pal.card };
-                        let fg_color = if st.copy_failed { pal.danger_text } else { pal.text_primary };
+                        let tr = D2D_RECT_F {
+                            left: tx,
+                            top: ty,
+                            right: tx + tw_px,
+                            bottom: ty + th_px,
+                        };
+                        let bg_color = if st.copy_failed {
+                            pal.danger_soft
+                        } else {
+                            pal.card
+                        };
+                        let fg_color = if st.copy_failed {
+                            pal.danger_text
+                        } else {
+                            pal.text_primary
+                        };
                         if let (Ok(bg), Ok(bd), Ok(hl), Ok(fg)) = (
                             rt.CreateSolidColorBrush(&d2d_color(bg_color, panel_alpha), None),
                             rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
                             rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                             rt.CreateSolidColorBrush(&d2d_color(fg_color, 1.0), None),
                         ) {
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bg);
+                            rt.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: tr,
+                                    radiusX: 7.0 * sc,
+                                    radiusY: 7.0 * sc,
+                                },
+                                &bg,
+                            );
                             rt.DrawLine(
-                                Vector2 { X: tr.left + 7.0 * sc, Y: tr.top + 1.0 },
-                                Vector2 { X: tr.right - 7.0 * sc, Y: tr.top + 1.0 },
+                                Vector2 {
+                                    X: tr.left + 7.0 * sc,
+                                    Y: tr.top + 1.0,
+                                },
+                                Vector2 {
+                                    X: tr.right - 7.0 * sc,
+                                    Y: tr.top + 1.0,
+                                },
                                 &hl,
                                 1.0,
                                 None,
                             );
-                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0 * sc, radiusY: 7.0 * sc }, &bd, 1.0, None);
-                            rt.DrawTextLayout(Vector2 { X: tx, Y: ty }, &layout, &fg, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                            rt.DrawRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: tr,
+                                    radiusX: 7.0 * sc,
+                                    radiusY: 7.0 * sc,
+                                },
+                                &bd,
+                                1.0,
+                                None,
+                            );
+                            rt.DrawTextLayout(
+                                Vector2 { X: tx, Y: ty },
+                                &layout,
+                                &fg,
+                                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                            );
                         }
                     }
                 }
@@ -1220,71 +1612,206 @@ fn paint_overlay() {
                 // Row 2: Color palette + custom picker + stroke presets
                 if !st.tb_row2_rect.is_empty() {
                     let r2 = st.tb_row2_rect;
-                    let tr2 = D2D_RECT_F { left: r2.x as f32, top: r2.y as f32, right: r2.right() as f32, bottom: r2.bottom() as f32 };
+                    let tr2 = D2D_RECT_F {
+                        left: r2.x as f32,
+                        top: r2.y as f32,
+                        right: r2.right() as f32,
+                        bottom: r2.bottom() as f32,
+                    };
                     if let (Ok(bg), Ok(bd), Ok(hl)) = (
                         rt.CreateSolidColorBrush(&d2d_color(pal.card, panel_alpha), None),
                         rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
                         rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, hl_alpha), None),
                     ) {
-                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr2, radiusX: 10.0 * sc, radiusY: 10.0 * sc }, &bg);
+                        rt.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: tr2,
+                                radiusX: 10.0 * sc,
+                                radiusY: 10.0 * sc,
+                            },
+                            &bg,
+                        );
                         rt.DrawLine(
-                            Vector2 { X: tr2.left + 10.0 * sc, Y: tr2.top + 1.0 },
-                            Vector2 { X: tr2.right - 10.0 * sc, Y: tr2.top + 1.0 },
+                            Vector2 {
+                                X: tr2.left + 10.0 * sc,
+                                Y: tr2.top + 1.0,
+                            },
+                            Vector2 {
+                                X: tr2.right - 10.0 * sc,
+                                Y: tr2.top + 1.0,
+                            },
                             &hl,
                             1.0,
                             None,
                         );
-                        rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr2, radiusX: 10.0 * sc, radiusY: 10.0 * sc }, &bd, 1.0, None);
+                        rt.DrawRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: tr2,
+                                radiusX: 10.0 * sc,
+                                radiusY: 10.0 * sc,
+                            },
+                            &bd,
+                            1.0,
+                            None,
+                        );
                     }
                     for (ci, &(col, cr)) in st.tb_color_rects.iter().enumerate() {
                         let (cx, cy) = cr.center();
                         let rad = cr.w as f32 * 0.42;
                         if st.tb_hover_color_idx == Some(ci) && col != st.annot_color {
-                            if let Ok(hr) = rt.CreateSolidColorBrush(&d2d_color(pal.control_hover, 1.0), None) {
-                                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx as f32, Y: cy as f32 }, radiusX: rad + 3.0, radiusY: rad + 3.0 }, &hr);
+                            if let Ok(hr) =
+                                rt.CreateSolidColorBrush(&d2d_color(pal.control_hover, 1.0), None)
+                            {
+                                rt.FillEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: Vector2 {
+                                            X: cx as f32,
+                                            Y: cy as f32,
+                                        },
+                                        radiusX: rad + 3.0,
+                                        radiusY: rad + 3.0,
+                                    },
+                                    &hr,
+                                );
                             }
                         }
                         if let Ok(cb) = rt.CreateSolidColorBrush(&d2d_color(col, 1.0), None) {
-                            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx as f32, Y: cy as f32 }, radiusX: rad, radiusY: rad }, &cb);
+                            rt.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: Vector2 {
+                                        X: cx as f32,
+                                        Y: cy as f32,
+                                    },
+                                    radiusX: rad,
+                                    radiusY: rad,
+                                },
+                                &cb,
+                            );
                         }
                         if col == st.annot_color {
-                            if let Ok(ring) = rt.CreateSolidColorBrush(&d2d_color(pal.primary, 1.0), None) {
-                                rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx as f32, Y: cy as f32 }, radiusX: rad + 2.5, radiusY: rad + 2.5 }, &ring, 2.0, None);
+                            if let Ok(ring) =
+                                rt.CreateSolidColorBrush(&d2d_color(pal.primary, 1.0), None)
+                            {
+                                rt.DrawEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: Vector2 {
+                                            X: cx as f32,
+                                            Y: cy as f32,
+                                        },
+                                        radiusX: rad + 2.5,
+                                        radiusY: rad + 2.5,
+                                    },
+                                    &ring,
+                                    2.0,
+                                    None,
+                                );
                             }
                         } else if col == 0xFFFFFF || col == 0x141414 {
-                            if let Ok(ring) = rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None) {
-                                rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx as f32, Y: cy as f32 }, radiusX: rad, radiusY: rad }, &ring, 1.0, None);
+                            if let Ok(ring) =
+                                rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None)
+                            {
+                                rt.DrawEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: Vector2 {
+                                            X: cx as f32,
+                                            Y: cy as f32,
+                                        },
+                                        radiusX: rad,
+                                        radiusY: rad,
+                                    },
+                                    &ring,
+                                    1.0,
+                                    None,
+                                );
                             }
                         }
                     }
                     if st.tb_hover_custom_color {
                         let cr = st.tb_custom_color_rect;
-                        let hbr = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
-                        if let Ok(hb) = rt.CreateSolidColorBrush(&d2d_color(pal.control, 1.0), None) {
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: hbr, radiusX: 6.0 * sc, radiusY: 6.0 * sc }, &hb);
+                        let hbr = D2D_RECT_F {
+                            left: cr.x as f32,
+                            top: cr.y as f32,
+                            right: cr.right() as f32,
+                            bottom: cr.bottom() as f32,
+                        };
+                        if let Ok(hb) = rt.CreateSolidColorBrush(&d2d_color(pal.control, 1.0), None)
+                        {
+                            rt.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: hbr,
+                                    radiusX: 6.0 * sc,
+                                    radiusY: 6.0 * sc,
+                                },
+                                &hb,
+                            );
                         }
                     }
                     if let Some(bmp) = palette_bmp.as_ref() {
                         let cr = st.tb_custom_color_rect;
-                        let ir = D2D_RECT_F { left: cr.x as f32 + 4.0 * sc, top: cr.y as f32 + 4.0 * sc, right: cr.right() as f32 - 4.0 * sc, bottom: cr.bottom() as f32 - 4.0 * sc };
-                        rt.DrawBitmap(bmp, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                        let ir = D2D_RECT_F {
+                            left: cr.x as f32 + 4.0 * sc,
+                            top: cr.y as f32 + 4.0 * sc,
+                            right: cr.right() as f32 - 4.0 * sc,
+                            bottom: cr.bottom() as f32 - 4.0 * sc,
+                        };
+                        rt.DrawBitmap(
+                            bmp,
+                            Some(&ir),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        );
                     }
                     for (si, &(sw, _, _, sr)) in st.tb_stroke_rects.iter().enumerate() {
                         let active = (st.annot_stroke - sw).abs() < 0.5;
                         let hovered = st.tb_hover_stroke_idx == Some(si);
-                        let br = D2D_RECT_F { left: sr.x as f32, top: sr.y as f32, right: sr.right() as f32, bottom: sr.bottom() as f32 };
+                        let br = D2D_RECT_F {
+                            left: sr.x as f32,
+                            top: sr.y as f32,
+                            right: sr.right() as f32,
+                            bottom: sr.bottom() as f32,
+                        };
                         if active {
-                            if let Ok(ab) = rt.CreateSolidColorBrush(&d2d_color(pal.primary, 1.0), None) {
-                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: 6.0 * sc, radiusY: 6.0 * sc }, &ab);
+                            if let Ok(ab) =
+                                rt.CreateSolidColorBrush(&d2d_color(pal.primary, 1.0), None)
+                            {
+                                rt.FillRoundedRectangle(
+                                    &D2D1_ROUNDED_RECT {
+                                        rect: br,
+                                        radiusX: 6.0 * sc,
+                                        radiusY: 6.0 * sc,
+                                    },
+                                    &ab,
+                                );
                             }
                         } else if hovered {
-                            if let Ok(hb) = rt.CreateSolidColorBrush(&d2d_color(pal.control, 1.0), None) {
-                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: 6.0 * sc, radiusY: 6.0 * sc }, &hb);
+                            if let Ok(hb) =
+                                rt.CreateSolidColorBrush(&d2d_color(pal.control, 1.0), None)
+                            {
+                                rt.FillRoundedRectangle(
+                                    &D2D1_ROUNDED_RECT {
+                                        rect: br,
+                                        radiusX: 6.0 * sc,
+                                        radiusY: 6.0 * sc,
+                                    },
+                                    &hb,
+                                );
                             }
                         }
                         if let Some(Some(bmp)) = stroke_bmps.get(si) {
-                            let ir = D2D_RECT_F { left: br.left + 4.0 * sc, top: br.top + 4.0 * sc, right: br.right - 4.0 * sc, bottom: br.bottom - 4.0 * sc };
-                            rt.DrawBitmap(bmp, Some(&ir), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                            let ir = D2D_RECT_F {
+                                left: br.left + 4.0 * sc,
+                                top: br.top + 4.0 * sc,
+                                right: br.right - 4.0 * sc,
+                                bottom: br.bottom - 4.0 * sc,
+                            };
+                            rt.DrawBitmap(
+                                bmp,
+                                Some(&ir),
+                                1.0,
+                                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                                None,
+                            );
                         }
                     }
                 }
@@ -1293,7 +1820,12 @@ fn paint_overlay() {
             // 9. CharEdit floating style bar when editing a char
             if st.editing_char.is_some() && !st.char_bar_rect.is_empty() {
                 let cr = st.char_bar_rect;
-                let tr = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
+                let tr = D2D_RECT_F {
+                    left: cr.x as f32,
+                    top: cr.y as f32,
+                    right: cr.right() as f32,
+                    bottom: cr.bottom() as f32,
+                };
                 let char_alpha = if st.reduce_transparency { 1.0 } else { 0.94 };
                 let char_hl_alpha = if st.is_dark { 0.10 } else { 0.68 };
                 if let (Ok(bg), Ok(bd), Ok(hl)) = (
@@ -1301,22 +1833,53 @@ fn paint_overlay() {
                     rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
                     rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, char_hl_alpha), None),
                 ) {
-                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 8.0 * sc, radiusY: 8.0 * sc }, &bg);
+                    rt.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: tr,
+                            radiusX: 8.0 * sc,
+                            radiusY: 8.0 * sc,
+                        },
+                        &bg,
+                    );
                     rt.DrawLine(
-                        Vector2 { X: tr.left + 8.0 * sc, Y: tr.top + 1.0 },
-                        Vector2 { X: tr.right - 8.0 * sc, Y: tr.top + 1.0 },
+                        Vector2 {
+                            X: tr.left + 8.0 * sc,
+                            Y: tr.top + 1.0,
+                        },
+                        Vector2 {
+                            X: tr.right - 8.0 * sc,
+                            Y: tr.top + 1.0,
+                        },
                         &hl,
                         1.0,
                         None,
                     );
-                    rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 8.0 * sc, radiusY: 8.0 * sc }, &bd, 1.0, None);
+                    rt.DrawRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: tr,
+                            radiusX: 8.0 * sc,
+                            radiusY: 8.0 * sc,
+                        },
+                        &bd,
+                        1.0,
+                        None,
+                    );
                 }
                 if let Some(fmt) = st.text_fmts.char_bar.as_ref() {
                     for &(id, lbl, br) in &st.char_bar_btns {
                         let hovered = st.char_bar_hover_id == Some(id);
-                        let dbr = D2D_RECT_F { left: br.x as f32, top: br.y as f32, right: br.right() as f32, bottom: br.bottom() as f32 };
+                        let dbr = D2D_RECT_F {
+                            left: br.x as f32,
+                            top: br.y as f32,
+                            right: br.right() as f32,
+                            bottom: br.bottom() as f32,
+                        };
                         let fill = if id == 7 {
-                            if hovered { pal.primary_hover } else { pal.primary }
+                            if hovered {
+                                pal.primary_hover
+                            } else {
+                                pal.primary
+                            }
                         } else if id == 2 && st.char_bold {
                             pal.primary_soft
                         } else if hovered {
@@ -1324,11 +1887,36 @@ fn paint_overlay() {
                         } else {
                             pal.control
                         };
-                        let txt_c = if id == 7 { 0xFFFFFF } else if id == 2 && st.char_bold { pal.primary_soft_text } else if id == 6 { pal.danger_text } else { pal.text_primary };
-                        if let (Ok(bb), Ok(tb)) = (rt.CreateSolidColorBrush(&d2d_color(fill, 1.0), None), rt.CreateSolidColorBrush(&d2d_color(txt_c, 1.0), None)) {
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dbr, radiusX: 5.0 * sc, radiusY: 5.0 * sc }, &bb);
+                        let txt_c = if id == 7 {
+                            0xFFFFFF
+                        } else if id == 2 && st.char_bold {
+                            pal.primary_soft_text
+                        } else if id == 6 {
+                            pal.danger_text
+                        } else {
+                            pal.text_primary
+                        };
+                        if let (Ok(bb), Ok(tb)) = (
+                            rt.CreateSolidColorBrush(&d2d_color(fill, 1.0), None),
+                            rt.CreateSolidColorBrush(&d2d_color(txt_c, 1.0), None),
+                        ) {
+                            rt.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: dbr,
+                                    radiusX: 5.0 * sc,
+                                    radiusY: 5.0 * sc,
+                                },
+                                &bb,
+                            );
                             let wtxt: Vec<u16> = lbl.encode_utf16().collect();
-                            rt.DrawText(&wtxt, fmt, &dbr, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                            rt.DrawText(
+                                &wtxt,
+                                fmt,
+                                &dbr,
+                                &tb,
+                                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                            );
                         }
                     }
                 }
@@ -1355,12 +1943,12 @@ unsafe fn draw_magnifier(
 ) {
     let (mon_bounds, cursor, sc, reduce_transparency) = view;
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows_numerics::Vector2;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_DRAW_TEXT_OPTIONS_NONE,
         D2D1_ROUNDED_RECT,
     };
     use windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL;
+    use windows_numerics::Vector2;
 
     if snap.width == 0 || snap.height == 0 {
         return;
@@ -1384,10 +1972,21 @@ unsafe fn draw_magnifier(
     if ty + box_h > mon_bounds.bottom() as f32 {
         ty = cursor.1 as f32 - box_h - 20.0 * sc;
     }
-    tx = tx.clamp(min_tx, (mon_bounds.right() as f32 - box_w - 2.0).max(min_tx));
-    ty = ty.clamp(min_ty, (mon_bounds.bottom() as f32 - box_h - 2.0).max(min_ty));
+    tx = tx.clamp(
+        min_tx,
+        (mon_bounds.right() as f32 - box_w - 2.0).max(min_tx),
+    );
+    ty = ty.clamp(
+        min_ty,
+        (mon_bounds.bottom() as f32 - box_h - 2.0).max(min_ty),
+    );
 
-    let bg_r = D2D_RECT_F { left: tx, top: ty, right: tx + box_w, bottom: ty + box_h };
+    let bg_r = D2D_RECT_F {
+        left: tx,
+        top: ty,
+        right: tx + box_w,
+        bottom: ty + box_h,
+    };
     let mag_alpha = if reduce_transparency { 1.0 } else { 0.94 };
     let mag_hl_alpha = if pal.is_dark { 0.10 } else { 0.68 };
     for step in (1..=3).rev() {
@@ -1396,7 +1995,12 @@ unsafe fn draw_magnifier(
         if let Ok(sh) = rt.CreateSolidColorBrush(&d2d_color(0x000000, a), None) {
             rt.FillRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: bg_r.left - expand, top: bg_r.top - expand * 0.4 + 1.8 * sc, right: bg_r.right + expand, bottom: bg_r.bottom + expand + 1.8 * sc },
+                    rect: D2D_RECT_F {
+                        left: bg_r.left - expand,
+                        top: bg_r.top - expand * 0.4 + 1.8 * sc,
+                        right: bg_r.right + expand,
+                        bottom: bg_r.bottom + expand + 1.8 * sc,
+                    },
                     radiusX: 12.0 * sc + expand * 0.45,
                     radiusY: 12.0 * sc + expand * 0.45,
                 },
@@ -1409,23 +2013,53 @@ unsafe fn draw_magnifier(
         rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
         rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, mag_hl_alpha), None),
     ) {
-        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bg_r, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bg);
+        rt.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: bg_r,
+                radiusX: 12.0 * sc,
+                radiusY: 12.0 * sc,
+            },
+            &bg,
+        );
         rt.DrawLine(
-            Vector2 { X: bg_r.left + 12.0 * sc, Y: bg_r.top + 1.0 },
-            Vector2 { X: bg_r.right - 12.0 * sc, Y: bg_r.top + 1.0 },
+            Vector2 {
+                X: bg_r.left + 12.0 * sc,
+                Y: bg_r.top + 1.0,
+            },
+            Vector2 {
+                X: bg_r.right - 12.0 * sc,
+                Y: bg_r.top + 1.0,
+            },
             &hl,
             1.0,
             None,
         );
-        rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bg_r, radiusX: 12.0 * sc, radiusY: 12.0 * sc }, &bd, 1.0, None);
+        rt.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: bg_r,
+                radiusX: 12.0 * sc,
+                radiusY: 12.0 * sc,
+            },
+            &bd,
+            1.0,
+            None,
+        );
     }
 
     let gx = tx + pad;
     let gy = ty + pad;
     let max_x = (snap.width as i32 - 1).max(0);
     let max_y = (snap.height as i32 - 1).max(0);
-    let grid_r = D2D_RECT_F { left: gx, top: gy, right: gx + prev, bottom: gy + prev };
-    if let Ok(edge_bg) = rt.CreateSolidColorBrush(&d2d_color(if pal.is_dark { 0x101012 } else { 0xE8E8EC }, 1.0), None) {
+    let grid_r = D2D_RECT_F {
+        left: gx,
+        top: gy,
+        right: gx + prev,
+        bottom: gy + prev,
+    };
+    if let Ok(edge_bg) = rt.CreateSolidColorBrush(
+        &d2d_color(if pal.is_dark { 0x101012 } else { 0xE8E8EC }, 1.0),
+        None,
+    ) {
         rt.FillRectangle(&grid_r, &edge_bg);
     }
     let ideal_left = cursor.0 - RADIUS;
@@ -1447,14 +2081,41 @@ unsafe fn draw_magnifier(
             right: gx + (src_right - ideal_left) as f32 * cell,
             bottom: gy + (src_bottom - ideal_top) as f32 * cell,
         };
-        rt.DrawBitmap(bg_bmp, Some(&dst_r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, Some(&src_r));
+        rt.DrawBitmap(
+            bg_bmp,
+            Some(&dst_r),
+            1.0,
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            Some(&src_r),
+        );
     }
 
-    if let Ok(grid_b) = rt.CreateSolidColorBrush(&d2d_color(if pal.is_dark { 0xFFFFFF } else { 0x000000 }, 0.14), None) {
+    if let Ok(grid_b) = rt.CreateSolidColorBrush(
+        &d2d_color(if pal.is_dark { 0xFFFFFF } else { 0x000000 }, 0.14),
+        None,
+    ) {
         for i in 0..=GRID {
             let off = i as f32 * cell;
-            rt.DrawLine(Vector2 { X: gx + off, Y: gy }, Vector2 { X: gx + off, Y: gy + prev }, &grid_b, 0.8, None);
-            rt.DrawLine(Vector2 { X: gx, Y: gy + off }, Vector2 { X: gx + prev, Y: gy + off }, &grid_b, 0.8, None);
+            rt.DrawLine(
+                Vector2 { X: gx + off, Y: gy },
+                Vector2 {
+                    X: gx + off,
+                    Y: gy + prev,
+                },
+                &grid_b,
+                0.8,
+                None,
+            );
+            rt.DrawLine(
+                Vector2 { X: gx, Y: gy + off },
+                Vector2 {
+                    X: gx + prev,
+                    Y: gy + off,
+                },
+                &grid_b,
+                0.8,
+                None,
+            );
         }
     }
     if let Ok(frame_b) = rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None) {
@@ -1467,17 +2128,55 @@ unsafe fn draw_magnifier(
     if let Ok(cb) = rt.CreateSolidColorBrush(&d2d_color(cross_col, 1.0), None) {
         let cx = gx + RADIUS as f32 * cell;
         let cy = gy + RADIUS as f32 * cell;
-        rt.DrawRectangle(&D2D_RECT_F { left: cx, top: cy, right: cx + cell, bottom: cy + cell }, &cb, 2.0, None);
+        rt.DrawRectangle(
+            &D2D_RECT_F {
+                left: cx,
+                top: cy,
+                right: cx + cell,
+                bottom: cy + cell,
+            },
+            &cb,
+            2.0,
+            None,
+        );
     }
 
     if let Some(fmt) = fmt {
         let mut ly = gy + prev + 6.0 * sc;
         if let Ok(tb) = rt.CreateSolidColorBrush(&d2d_color(pal.text_secondary, 1.0), None) {
-            let s1: Vec<u16> = format!("POS: ({}, {})", cursor.0, cursor.1).encode_utf16().collect();
-            rt.DrawText(&s1, fmt, &D2D_RECT_F { left: gx, top: ly, right: gx + prev, bottom: ly + 15.0 * sc }, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            let s1: Vec<u16> = format!("POS: ({}, {})", cursor.0, cursor.1)
+                .encode_utf16()
+                .collect();
+            rt.DrawText(
+                &s1,
+                fmt,
+                &D2D_RECT_F {
+                    left: gx,
+                    top: ly,
+                    right: gx + prev,
+                    bottom: ly + 15.0 * sc,
+                },
+                &tb,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
             ly += 15.0 * sc;
-            let s2: Vec<u16> = format!("RGB: ({}, {}, {})", rgb[0], rgb[1], rgb[2]).encode_utf16().collect();
-            rt.DrawText(&s2, fmt, &D2D_RECT_F { left: gx, top: ly, right: gx + prev, bottom: ly + 15.0 * sc }, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            let s2: Vec<u16> = format!("RGB: ({}, {}, {})", rgb[0], rgb[1], rgb[2])
+                .encode_utf16()
+                .collect();
+            rt.DrawText(
+                &s2,
+                fmt,
+                &D2D_RECT_F {
+                    left: gx,
+                    top: ly,
+                    right: gx + prev,
+                    bottom: ly + 15.0 * sc,
+                },
+                &tb,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
             ly += 16.0 * sc;
         }
         let hex_u32 = ((rgb[0] as u32) << 16) | ((rgb[1] as u32) << 8) | (rgb[2] as u32);
@@ -1486,11 +2185,46 @@ unsafe fn draw_magnifier(
             rt.CreateSolidColorBrush(&d2d_color(pal.control_border, 1.0), None),
             rt.CreateSolidColorBrush(&d2d_color(pal.primary_soft_text, 1.0), None),
         ) {
-            let sr = D2D_RECT_F { left: gx, top: ly + 1.0 * sc, right: gx + 10.0 * sc, bottom: ly + 11.0 * sc };
-            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: sr, radiusX: 2.5 * sc, radiusY: 2.5 * sc }, &sw);
-            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: sr, radiusX: 2.5 * sc, radiusY: 2.5 * sc }, &bd, 1.0, None);
-            let s3: Vec<u16> = format!("#{:06X} (C:复制)", hex_u32).encode_utf16().collect();
-            rt.DrawText(&s3, fmt, &D2D_RECT_F { left: gx + 15.0 * sc, top: ly - 1.0 * sc, right: gx + prev, bottom: ly + 15.0 * sc }, &ac_b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            let sr = D2D_RECT_F {
+                left: gx,
+                top: ly + 1.0 * sc,
+                right: gx + 10.0 * sc,
+                bottom: ly + 11.0 * sc,
+            };
+            rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: sr,
+                    radiusX: 2.5 * sc,
+                    radiusY: 2.5 * sc,
+                },
+                &sw,
+            );
+            rt.DrawRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: sr,
+                    radiusX: 2.5 * sc,
+                    radiusY: 2.5 * sc,
+                },
+                &bd,
+                1.0,
+                None,
+            );
+            let s3: Vec<u16> = format!("#{:06X} (C:复制)", hex_u32)
+                .encode_utf16()
+                .collect();
+            rt.DrawText(
+                &s3,
+                fmt,
+                &D2D_RECT_F {
+                    left: gx + 15.0 * sc,
+                    top: ly - 1.0 * sc,
+                    right: gx + prev,
+                    bottom: ly + 15.0 * sc,
+                },
+                &ac_b,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
         }
     }
 }
@@ -1504,15 +2238,33 @@ fn handle_at(sel: RectI, px: i32, py: i32, scale: f32) -> HandleType {
     let half = (6.0 * scale).round() as i32;
     let hit = |hx: i32, hy: i32| (px - hx).abs() <= half && (py - hy).abs() <= half;
     let (cx, cy) = n.center();
-    if hit(n.x, n.y) { return HandleType::TopLeft; }
-    if hit(cx, n.y) { return HandleType::Top; }
-    if hit(n.right(), n.y) { return HandleType::TopRight; }
-    if hit(n.right(), cy) { return HandleType::Right; }
-    if hit(n.right(), n.bottom()) { return HandleType::BottomRight; }
-    if hit(cx, n.bottom()) { return HandleType::Bottom; }
-    if hit(n.x, n.bottom()) { return HandleType::BottomLeft; }
-    if hit(n.x, cy) { return HandleType::Left; }
-    if n.contains(px, py) { return HandleType::Inside; }
+    if hit(n.x, n.y) {
+        return HandleType::TopLeft;
+    }
+    if hit(cx, n.y) {
+        return HandleType::Top;
+    }
+    if hit(n.right(), n.y) {
+        return HandleType::TopRight;
+    }
+    if hit(n.right(), cy) {
+        return HandleType::Right;
+    }
+    if hit(n.right(), n.bottom()) {
+        return HandleType::BottomRight;
+    }
+    if hit(cx, n.bottom()) {
+        return HandleType::Bottom;
+    }
+    if hit(n.x, n.bottom()) {
+        return HandleType::BottomLeft;
+    }
+    if hit(n.x, cy) {
+        return HandleType::Left;
+    }
+    if n.contains(px, py) {
+        return HandleType::Inside;
+    }
     HandleType::None
 }
 
@@ -1558,8 +2310,14 @@ fn trigger_action(action: TbAction) {
             let trigger_ocr_chars = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
                 let Some(st) = opt.as_mut() else { return false };
-                st.current_tool = if st.current_tool == t { ToolAction::None } else { t };
-                st.current_tool == ToolAction::CharEdit && st.char_units.is_empty() && !st.ocr_running
+                st.current_tool = if st.current_tool == t {
+                    ToolAction::None
+                } else {
+                    t
+                };
+                st.current_tool == ToolAction::CharEdit
+                    && st.char_units.is_empty()
+                    && !st.ocr_running
             });
             if trigger_ocr_chars {
                 start_char_detection();
@@ -1596,8 +2354,14 @@ fn trigger_action(action: TbAction) {
         TbAction::Pin => {
             commit_text_editor();
             commit_char_editor();
-            let cb = OVERLAY.with(|c| c.borrow().as_ref().map(|s| (s.callbacks.clone(), s.scale as f64)));
-            if let (Some((snap, global_rect)), Some((callbacks, dpr))) = (render_selected_area(), cb) {
+            let cb = OVERLAY.with(|c| {
+                c.borrow()
+                    .as_ref()
+                    .map(|s| (s.callbacks.clone(), s.scale as f64))
+            });
+            if let (Some((snap, global_rect)), Some((callbacks, dpr))) =
+                (render_selected_area(), cb)
+            {
                 close_overlay();
                 callbacks.on_pin(snap, global_rect, dpr);
             } else {
@@ -1610,9 +2374,14 @@ fn trigger_action(action: TbAction) {
             let owner = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.hwnd.0 as isize));
             if let Some((snap, _)) = render_selected_area() {
                 let default_name = format!("Scrshot_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
-                let res = save_with_policy(&default_name, "保存截图", image_filter_pairs(), "png", owner, |p| {
-                    save_bgra_image(&snap.bgra, snap.width as u32, snap.height as u32, p)
-                });
+                let res = save_with_policy(
+                    &default_name,
+                    "保存截图",
+                    image_filter_pairs(),
+                    "png",
+                    owner,
+                    |p| save_bgra_image(&snap.bgra, snap.width as u32, snap.height as u32, p),
+                );
                 if res.saved {
                     close_overlay();
                     if res.auto_saved {
@@ -1626,7 +2395,11 @@ fn trigger_action(action: TbAction) {
         TbAction::Ocr => {
             commit_text_editor();
             commit_char_editor();
-            let cb = OVERLAY.with(|c| c.borrow().as_ref().map(|s| (s.callbacks.clone(), s.scale as f64)));
+            let cb = OVERLAY.with(|c| {
+                c.borrow()
+                    .as_ref()
+                    .map(|s| (s.callbacks.clone(), s.scale as f64))
+            });
             if let (Some((snap, _)), Some((callbacks, dpr))) = (render_selected_area(), cb) {
                 close_overlay();
                 callbacks.on_ocr(snap.bgra, snap.width as u32, snap.height as u32, dpr);
@@ -1635,7 +2408,11 @@ fn trigger_action(action: TbAction) {
         TbAction::Formula => {
             commit_text_editor();
             commit_char_editor();
-            let cb = OVERLAY.with(|c| c.borrow().as_ref().map(|s| (s.callbacks.clone(), s.scale as f64)));
+            let cb = OVERLAY.with(|c| {
+                c.borrow()
+                    .as_ref()
+                    .map(|s| (s.callbacks.clone(), s.scale as f64))
+            });
             if let (Some((snap, _)), Some((callbacks, dpr))) = (render_selected_area(), cb) {
                 close_overlay();
                 callbacks.on_formula(snap.bgra, snap.width as u32, snap.height as u32, dpr);
@@ -1676,12 +2453,26 @@ fn start_char_detection() {
         }
         st.ocr_running = true;
         let gen = OCR_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-        Some((gen, st.hwnd.0 as isize, crop, norm, st.cfg.ocr_preferred_engine.clone()))
+        Some((
+            gen,
+            st.hwnd.0 as isize,
+            crop,
+            norm,
+            st.cfg.ocr_preferred_engine.clone(),
+        ))
     });
-    let Some((gen, hwnd_raw, crop, norm, pref)) = info else { return };
+    let Some((gen, hwnd_raw, crop, norm, pref)) = info else {
+        return;
+    };
 
     std::thread::spawn(move || {
-        let (res, _eng) = recognize_auto(&crop.bgra, crop.width as u32, crop.height as u32, 1.0, &pref);
+        let (res, _eng) = recognize_auto(
+            &crop.bgra,
+            crop.width as u32,
+            crop.height as u32,
+            1.0,
+            &pref,
+        );
         let mut units = if res.success {
             segment_all_lines(&crop.bgra, crop.width, crop.height, &res.lines, 1.0)
         } else {
@@ -1697,7 +2488,12 @@ fn start_char_detection() {
             unsafe {
                 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
                 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-                let _ = PostMessageW(Some(HWND(hwnd_raw as _)), WM_OVERLAY_CHARS_READY, WPARAM(gen as usize), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(HWND(hwnd_raw as _)),
+                    WM_OVERLAY_CHARS_READY,
+                    WPARAM(gen as usize),
+                    LPARAM(0),
+                );
             }
         }
     });
@@ -1706,7 +2502,9 @@ fn start_char_detection() {
 #[cfg(windows)]
 fn pick_custom_color(owner: Option<windows::Win32::Foundation::HWND>, current: u32) -> Option<u32> {
     use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
+    use windows::Win32::UI::Controls::Dialogs::{
+        ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW,
+    };
     let r = (current >> 16) & 0xFF;
     let g = (current >> 8) & 0xFF;
     let b = current & 0xFF;
@@ -1748,9 +2546,17 @@ fn open_text_editor(px: i32, py: i32) {
     let params = OVERLAY.with(|c| {
         let opt = c.try_borrow().ok()?;
         let st = opt.as_ref()?;
-        Some((st.hwnd, st.snapshot.width as i32, st.snapshot.height as i32, st.scale, st.annot_font_size))
+        Some((
+            st.hwnd,
+            st.snapshot.width as i32,
+            st.snapshot.height as i32,
+            st.scale,
+            st.annot_font_size,
+        ))
     });
-    let Some((parent_hwnd, snap_w, snap_h, scale, annot_font_size)) = params else { return };
+    let Some((parent_hwnd, snap_w, snap_h, scale, annot_font_size)) = params else {
+        return;
+    };
 
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let cls: Vec<u16> = "EDIT\0".encode_utf16().collect();
@@ -1767,7 +2573,12 @@ fn open_text_editor(px: i32, py: i32) {
             Default::default(),
             PCWSTR(cls.as_ptr()),
             PCWSTR::null(),
-            WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32),
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_BORDER
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                    (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
+                ),
             cx,
             cy,
             ew,
@@ -1783,15 +2594,43 @@ fn open_text_editor(px: i32, py: i32) {
     let fam: Vec<u16> = "Microsoft YaHei UI\0".encode_utf16().collect();
     let font_h = -(annot_font_size * 96.0 / 72.0).round() as i32;
     let hfont = unsafe {
-        let hf = CreateFontW(font_h, 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-        let _ = SendMessageW(eh, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
-        let orig = SetWindowLongPtrW(eh, GWLP_WNDPROC, text_edit_subclass_proc as *const () as isize);
+        let hf = CreateFontW(
+            font_h,
+            0,
+            0,
+            0,
+            700,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
+            PCWSTR(fam.as_ptr()),
+        );
+        let _ = SendMessageW(
+            eh,
+            WM_SETFONT,
+            Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)),
+            Some(windows::Win32::Foundation::LPARAM(1)),
+        );
+        let orig = SetWindowLongPtrW(
+            eh,
+            GWLP_WNDPROC,
+            text_edit_subclass_proc as *const () as isize,
+        );
         let _ = SetWindowLongPtrW(eh, GWLP_USERDATA, orig);
         hf
     };
     let installed = OVERLAY.with(|c| {
-        let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
-        let Some(st) = opt.as_mut() else { return Err(()) };
+        let Ok(mut opt) = c.try_borrow_mut() else {
+            return Err(());
+        };
+        let Some(st) = opt.as_mut() else {
+            return Err(());
+        };
         if st.hwnd != parent_hwnd {
             return Err(());
         }
@@ -1814,7 +2653,9 @@ fn open_text_editor(px: i32, py: i32) {
 #[cfg(windows)]
 fn commit_text_editor() {
     use windows::Win32::Graphics::Gdi::DeleteObject;
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowTextLengthW, GetWindowTextW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyWindow, GetWindowTextLengthW, GetWindowTextW,
+    };
     let taken = OVERLAY.with(|c| {
         let mut opt = c.borrow_mut();
         let st = opt.as_mut()?;
@@ -1822,7 +2663,9 @@ fn commit_text_editor() {
         let hf = st.text_edit_font.take();
         Some((eh, hf, st.text_edit_pos, st.annot_color, st.annot_font_size))
     });
-    let Some((eh, hf, pos, color, font_size)) = taken else { return };
+    let Some((eh, hf, pos, color, font_size)) = taken else {
+        return;
+    };
     let text = unsafe {
         let len = GetWindowTextLengthW(eh);
         if len > 0 {
@@ -1949,14 +2792,25 @@ fn open_char_editor(idx: usize) {
 
     commit_char_editor();
     let params = OVERLAY.with(|c| {
-        let Ok(mut opt) = c.try_borrow_mut() else { return None };
+        let Ok(mut opt) = c.try_borrow_mut() else {
+            return None;
+        };
         let st = opt.as_mut()?;
         let unit = st.char_units.get(idx).cloned()?;
-        let attrs = analyze_char_font(&st.snapshot.bgra, st.snapshot.width, st.snapshot.height, unit.physical_box, &unit.character, 1.0);
+        let attrs = analyze_char_font(
+            &st.snapshot.bgra,
+            st.snapshot.width,
+            st.snapshot.height,
+            unit.physical_box,
+            &unit.character,
+            1.0,
+        );
         st.char_font_family = attrs.font_family;
         st.char_font_size = (attrs.font_size_pt as f32).clamp(8.0, 96.0);
         st.char_bold = attrs.is_bold;
-        st.char_color = ((attrs.fg_color[0] as u32) << 16) | ((attrs.fg_color[1] as u32) << 8) | (attrs.fg_color[2] as u32);
+        st.char_color = ((attrs.fg_color[0] as u32) << 16)
+            | ((attrs.fg_color[1] as u32) << 8)
+            | (attrs.fg_color[2] as u32);
         st.editing_char = Some(idx);
 
         let sc = st.scale;
@@ -1972,7 +2826,11 @@ fn open_char_editor(idx: usize) {
         let bw = (280.0 * sc).round() as i32;
         let bh = (30.0 * sc).round() as i32;
         let bx = lb.x.clamp(4, (st.snapshot.width as i32 - bw - 4).max(4));
-        let by = if lb.bottom() + 6 + bh < st.snapshot.height as i32 { lb.bottom() + 6 } else { (lb.y - bh - 6).max(4) };
+        let by = if lb.bottom() + 6 + bh < st.snapshot.height as i32 {
+            lb.bottom() + 6
+        } else {
+            (lb.y - bh - 6).max(4)
+        };
         st.char_bar_rect = RectI::new(bx, by, bw, bh);
         let items: &[(i32, &'static str, i32)] = &[
             (1, "字体", 38),
@@ -1990,7 +2848,8 @@ fn open_char_editor(idx: usize) {
         let y = by + (bh - btn_h) / 2;
         for &(id, lbl, w0) in items {
             let w_px = (w0 as f32 * sc).round() as i32;
-            st.char_bar_btns.push((id, lbl, RectI::new(x, y, w_px, btn_h)));
+            st.char_bar_btns
+                .push((id, lbl, RectI::new(x, y, w_px, btn_h)));
             x += w_px + (4.0 * sc).round() as i32;
         }
         Some((
@@ -2013,7 +2872,12 @@ fn open_char_editor(idx: usize) {
                 Default::default(),
                 PCWSTR(cls.as_ptr()),
                 PCWSTR::null(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE((ES_AUTOHSCROLL | ES_CENTER) as u32),
+                WS_CHILD
+                    | WS_VISIBLE
+                    | WS_BORDER
+                    | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                        (ES_AUTOHSCROLL | ES_CENTER) as u32,
+                    ),
                 ex,
                 ey,
                 ew,
@@ -2029,17 +2893,50 @@ fn open_char_editor(idx: usize) {
             let font_h = -(font_size * 96.0 / 72.0).round() as i32;
             let weight = if bold { 700 } else { 400 };
             let hfont = unsafe {
-                let hf = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-                let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
+                let hf = CreateFontW(
+                    font_h,
+                    0,
+                    0,
+                    0,
+                    weight,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    CLEARTYPE_QUALITY,
+                    (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
+                    PCWSTR(fam.as_ptr()),
+                );
+                let _ = SendMessageW(
+                    hwnd_e,
+                    WM_SETFONT,
+                    Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)),
+                    Some(windows::Win32::Foundation::LPARAM(1)),
+                );
                 let _ = SetWindowTextW(hwnd_e, PCWSTR(txt.as_ptr()));
-                let _ = SendMessageW(hwnd_e, 0x00B1, Some(windows::Win32::Foundation::WPARAM(0)), Some(windows::Win32::Foundation::LPARAM(-1))); // EM_SETSEL all
-                let orig = SetWindowLongPtrW(hwnd_e, GWLP_WNDPROC, char_edit_subclass_proc as *const () as isize);
+                let _ = SendMessageW(
+                    hwnd_e,
+                    0x00B1,
+                    Some(windows::Win32::Foundation::WPARAM(0)),
+                    Some(windows::Win32::Foundation::LPARAM(-1)),
+                ); // EM_SETSEL all
+                let orig = SetWindowLongPtrW(
+                    hwnd_e,
+                    GWLP_WNDPROC,
+                    char_edit_subclass_proc as *const () as isize,
+                );
                 let _ = SetWindowLongPtrW(hwnd_e, GWLP_USERDATA, orig);
                 hf
             };
             let installed = OVERLAY.with(|c| {
-                let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
-                let Some(st) = opt.as_mut() else { return Err(()) };
+                let Ok(mut opt) = c.try_borrow_mut() else {
+                    return Err(());
+                };
+                let Some(st) = opt.as_mut() else {
+                    return Err(());
+                };
                 if st.hwnd != parent_hwnd || st.editing_char != Some(idx) {
                     return Err(());
                 }
@@ -2073,20 +2970,51 @@ fn refresh_char_editor_font_outside_borrow() {
         let opt = c.try_borrow().ok()?;
         let st = opt.as_ref()?;
         let hwnd_e = st.char_edit_hwnd?;
-        Some((hwnd_e, st.char_font_family.clone(), st.char_font_size, st.char_bold))
+        Some((
+            hwnd_e,
+            st.char_font_family.clone(),
+            st.char_font_size,
+            st.char_bold,
+        ))
     });
-    let Some((hwnd_e, family, font_size, bold)) = info else { return };
+    let Some((hwnd_e, family, font_size, bold)) = info else {
+        return;
+    };
     let fam: Vec<u16> = family.encode_utf16().chain(std::iter::once(0)).collect();
     let font_h = -(font_size * 96.0 / 72.0).round() as i32;
     let weight = if bold { 700 } else { 400 };
     let new_font = unsafe {
-        let hf = CreateFontW(font_h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(fam.as_ptr()));
-        let _ = SendMessageW(hwnd_e, WM_SETFONT, Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)), Some(windows::Win32::Foundation::LPARAM(1)));
+        let hf = CreateFontW(
+            font_h,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32,
+            PCWSTR(fam.as_ptr()),
+        );
+        let _ = SendMessageW(
+            hwnd_e,
+            WM_SETFONT,
+            Some(windows::Win32::Foundation::WPARAM(hf.0 as usize)),
+            Some(windows::Win32::Foundation::LPARAM(1)),
+        );
         hf
     };
     let old_font = OVERLAY.with(|c| {
-        let Ok(mut opt) = c.try_borrow_mut() else { return Err(()) };
-        let Some(st) = opt.as_mut() else { return Err(()) };
+        let Ok(mut opt) = c.try_borrow_mut() else {
+            return Err(());
+        };
+        let Some(st) = opt.as_mut() else {
+            return Err(());
+        };
         if st.char_edit_hwnd != Some(hwnd_e) {
             return Err(());
         }
@@ -2110,7 +3038,9 @@ fn refresh_char_editor_font_outside_borrow() {
 #[cfg(windows)]
 fn commit_char_editor() {
     use windows::Win32::Graphics::Gdi::DeleteObject;
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowTextLengthW, GetWindowTextW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyWindow, GetWindowTextLengthW, GetWindowTextW,
+    };
     let taken = OVERLAY.with(|c| {
         let mut opt = c.borrow_mut();
         let st = opt.as_mut()?;
@@ -2121,10 +3051,20 @@ fn commit_char_editor() {
         st.char_bar_rect = RectI::default();
         st.char_bar_hover_id = None;
         let unit = st.char_units.get(idx).cloned();
-        let bgra_info = unit.map(|u| (u, st.char_color, st.char_font_size, st.char_font_family.clone(), st.char_bold));
+        let bgra_info = unit.map(|u| {
+            (
+                u,
+                st.char_color,
+                st.char_font_size,
+                st.char_font_family.clone(),
+                st.char_bold,
+            )
+        });
         Some((eh, hf, bgra_info))
     });
-    let Some((eh_opt, hf_opt, info_opt)) = taken else { return };
+    let Some((eh_opt, hf_opt, info_opt)) = taken else {
+        return;
+    };
     let replacement = if let Some(eh) = eh_opt {
         let s = unsafe {
             let len = GetWindowTextLengthW(eh);
@@ -2136,22 +3076,36 @@ fn commit_char_editor() {
                 String::new()
             }
         };
-        unsafe { let _ = DestroyWindow(eh); }
+        unsafe {
+            let _ = DestroyWindow(eh);
+        }
         s
     } else {
         String::new()
     };
     if let Some(hf) = hf_opt {
-        unsafe { let _ = DeleteObject(hf.into()); }
+        unsafe {
+            let _ = DeleteObject(hf.into());
+        }
     }
     if let Some((unit, color, font_size, font_family, bold)) = info_opt {
         OVERLAY.with(|c| {
             if let Some(st) = c.borrow_mut().as_mut() {
-                let patch = inpaint_char(&st.snapshot.bgra, st.snapshot.width, st.snapshot.height, unit.physical_box, 2);
+                let patch = inpaint_char(
+                    &st.snapshot.bgra,
+                    st.snapshot.width,
+                    st.snapshot.height,
+                    unit.physical_box,
+                    2,
+                );
                 st.annot_mgr.push(Annotation::SingleCharEdit {
                     logical_box: unit.logical_box,
                     patch_rect: patch.patch_rect,
-                    patch_bgra: if patch.success { patch.patch_bgra } else { Vec::new() },
+                    patch_bgra: if patch.success {
+                        patch.patch_bgra
+                    } else {
+                        Vec::new()
+                    },
                     patch_w: patch.width,
                     patch_h: patch.height,
                     replacement,
@@ -2263,7 +3217,10 @@ fn is_in_toolbar_ui(st: &OverlayState, mx: i32, my: i32) -> bool {
         if !st.tb_row2_rect.is_empty() && st.tb_row2_rect.contains(mx, my) {
             return true;
         }
-        if st.editing_char.is_some() && !st.char_bar_rect.is_empty() && st.char_bar_rect.contains(mx, my) {
+        if st.editing_char.is_some()
+            && !st.char_bar_rect.is_empty()
+            && st.char_bar_rect.contains(mx, my)
+        {
             return true;
         }
     }
@@ -2355,8 +3312,8 @@ unsafe extern "system" fn overlay_wnd_proc(
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::{COLORREF, LRESULT, POINT};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, EndPaint, GetStockObject, ScreenToClient, SetBkColor, SetTextColor,
-        DC_BRUSH, HDC, PAINTSTRUCT,
+        BeginPaint, EndPaint, GetStockObject, ScreenToClient, SetBkColor, SetTextColor, DC_BRUSH,
+        HDC, PAINTSTRUCT,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -2453,7 +3410,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                 let g = (rgb >> 8) & 0xFF;
                 let b = rgb & 0xFF;
                 let lum = (r * 299 + g * 587 + b * 114) / 1000;
-                let bg = if lum > 200 { COLORREF(0x001E1C1C) } else { COLORREF(0x00FFFFFF) };
+                let bg = if lum > 200 {
+                    COLORREF(0x001E1C1C)
+                } else {
+                    COLORREF(0x00FFFFFF)
+                };
                 SetTextColor(hdc, COLORREF(r | (g << 8) | (b << 16)));
                 SetBkColor(hdc, bg);
                 windows::Win32::Graphics::Gdi::SetDCBrushColor(hdc, bg);
@@ -2472,7 +3433,10 @@ unsafe extern "system" fn overlay_wnd_proc(
             let gen = wparam.0 as u64;
             let units_opt = {
                 let mut guard = PENDING_CHARS.lock().unwrap_or_else(|e| e.into_inner());
-                if guard.as_ref().is_some_and(|(pg, _)| *pg == gen && OCR_GEN.load(Ordering::SeqCst) == gen) {
+                if guard
+                    .as_ref()
+                    .is_some_and(|(pg, _)| *pg == gen && OCR_GEN.load(Ordering::SeqCst) == gen)
+                {
                     guard.take().map(|(_, u)| u)
                 } else {
                     None
@@ -2497,15 +3461,28 @@ unsafe extern "system" fn overlay_wnd_proc(
             let action = OVERLAY.with(|c| {
                 let opt = c.borrow();
                 let Some(st) = opt.as_ref() else { return 0 };
-                if st.text_edit_hwnd.is_some() { 1 }
-                else if st.char_edit_hwnd.is_some() { 2 }
-                else if st.state == SnippingState::Selected && st.current_tool != ToolAction::None { 3 }
-                else if st.state == SnippingState::Selected { 4 }
-                else { 5 }
+                if st.text_edit_hwnd.is_some() {
+                    1
+                } else if st.char_edit_hwnd.is_some() {
+                    2
+                } else if st.state == SnippingState::Selected && st.current_tool != ToolAction::None
+                {
+                    3
+                } else if st.state == SnippingState::Selected {
+                    4
+                } else {
+                    5
+                }
             });
             match action {
-                1 => { cancel_text_editor(); paint_overlay(); }
-                2 => { cancel_char_editor(); paint_overlay(); }
+                1 => {
+                    cancel_text_editor();
+                    paint_overlay();
+                }
+                2 => {
+                    cancel_char_editor();
+                    paint_overlay();
+                }
                 3 => {
                     OVERLAY.with(|c| {
                         if let Some(st) = c.borrow_mut().as_mut() {
@@ -2514,7 +3491,12 @@ unsafe extern "system" fn overlay_wnd_proc(
                             st.pencil_pts.clear();
                         }
                     });
-                    let cur = OVERLAY.with(|c| c.borrow().as_ref().map(|s| compute_overlay_cursor(s, mx, my)).unwrap_or(OverlayCursor::Cross));
+                    let cur = OVERLAY.with(|c| {
+                        c.borrow()
+                            .as_ref()
+                            .map(|s| compute_overlay_cursor(s, mx, my))
+                            .unwrap_or(OverlayCursor::Cross)
+                    });
                     set_overlay_cursor(cur);
                     paint_overlay();
                 }
@@ -2622,13 +3604,22 @@ unsafe extern "system" fn overlay_wnd_proc(
                         refresh_char_editor_font_outside_borrow();
                     }
                     5 => {
-                        let cur = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.char_color).unwrap_or(0x141414));
+                        let cur = OVERLAY.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .map(|s| s.char_color)
+                                .unwrap_or(0x141414)
+                        });
                         if let Some(nc) = pick_custom_color(Some(hwnd), cur) {
                             OVERLAY.with(|c| {
                                 if let Some(st) = c.borrow_mut().as_mut() {
                                     st.char_color = nc;
                                     if let Some(eh) = st.char_edit_hwnd {
-                                        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(eh), None, true);
+                                        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(
+                                            Some(eh),
+                                            None,
+                                            true,
+                                        );
                                     }
                                 }
                             });
@@ -2662,7 +3653,9 @@ unsafe extern "system" fn overlay_wnd_proc(
             }
             let hit = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
-                let Some(st) = opt.as_mut() else { return Hit::None };
+                let Some(st) = opt.as_mut() else {
+                    return Hit::None;
+                };
                 st.copy_failed = false;
                 if st.state == SnippingState::Selected {
                     for (i, b) in st.tb_buttons.iter().enumerate() {
@@ -2675,7 +3668,9 @@ unsafe extern "system" fn overlay_wnd_proc(
                             return Hit::Color(col);
                         }
                     }
-                    if !st.tb_custom_color_rect.is_empty() && st.tb_custom_color_rect.contains(mx, my) {
+                    if !st.tb_custom_color_rect.is_empty()
+                        && st.tb_custom_color_rect.contains(mx, my)
+                    {
                         return Hit::CustomColor;
                     }
                     for &(sw, fs, _, sr) in &st.tb_stroke_rects {
@@ -2699,14 +3694,27 @@ unsafe extern "system" fn overlay_wnd_proc(
                     return LRESULT(0);
                 }
                 Hit::Color(col) => {
-                    OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.annot_color = col; } });
+                    OVERLAY.with(|c| {
+                        if let Some(st) = c.borrow_mut().as_mut() {
+                            st.annot_color = col;
+                        }
+                    });
                     paint_overlay();
                     return LRESULT(0);
                 }
                 Hit::CustomColor => {
-                    let cur = OVERLAY.with(|c| c.borrow().as_ref().map(|s| s.annot_color).unwrap_or(0xEB1E1E));
+                    let cur = OVERLAY.with(|c| {
+                        c.borrow()
+                            .as_ref()
+                            .map(|s| s.annot_color)
+                            .unwrap_or(0xEB1E1E)
+                    });
                     if let Some(nc) = pick_custom_color(Some(hwnd), cur) {
-                        OVERLAY.with(|c| { if let Some(st) = c.borrow_mut().as_mut() { st.annot_color = nc; } });
+                        OVERLAY.with(|c| {
+                            if let Some(st) = c.borrow_mut().as_mut() {
+                                st.annot_color = nc;
+                            }
+                        });
                     }
                     paint_overlay();
                     return LRESULT(0);
@@ -2722,7 +3730,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                     return LRESULT(0);
                 }
                 Hit::None => {
-                    let in_tb = OVERLAY.with(|c| c.borrow().as_ref().is_some_and(|s| is_in_toolbar_ui(s, mx, my)));
+                    let in_tb = OVERLAY.with(|c| {
+                        c.borrow()
+                            .as_ref()
+                            .is_some_and(|s| is_in_toolbar_ui(s, mx, my))
+                    });
                     if in_tb {
                         return LRESULT(0);
                     }
@@ -2733,12 +3745,19 @@ unsafe extern "system" fn overlay_wnd_proc(
             enum PostPress {
                 Text(i32, i32),
                 Char(usize),
-                Capture(Option<(Option<windows::Win32::Foundation::HWND>, Option<windows::Win32::Graphics::Gdi::HFONT>)>),
+                Capture(
+                    Option<(
+                        Option<windows::Win32::Foundation::HWND>,
+                        Option<windows::Win32::Graphics::Gdi::HFONT>,
+                    )>,
+                ),
                 None,
             }
             let post = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
-                let Some(st) = opt.as_mut() else { return PostPress::None };
+                let Some(st) = opt.as_mut() else {
+                    return PostPress::None;
+                };
                 st.cursor_pos = (mx, my);
                 match st.state {
                     SnippingState::Idle => {
@@ -2803,7 +3822,9 @@ unsafe extern "system" fn overlay_wnd_proc(
             let mut redraw = true;
             let cur = OVERLAY.with(|c| {
                 let mut opt = c.borrow_mut();
-                let Some(st) = opt.as_mut() else { return OverlayCursor::Cross };
+                let Some(st) = opt.as_mut() else {
+                    return OverlayCursor::Cross;
+                };
                 st.cursor_pos = (mx, my);
                 match st.state {
                     SnippingState::Idle => {
@@ -2813,17 +3834,25 @@ unsafe extern "system" fn overlay_wnd_proc(
                         }
                     }
                     SnippingState::Selecting => {
-                        st.selection = RectI::new(st.drag_start.0, st.drag_start.1, mx - st.drag_start.0, my - st.drag_start.1);
+                        st.selection = RectI::new(
+                            st.drag_start.0,
+                            st.drag_start.1,
+                            mx - st.drag_start.0,
+                            my - st.drag_start.1,
+                        );
                     }
                     SnippingState::Selected => {
                         if st.tb_pressed_idx.is_some() {
-                            st.tb_hover_idx = st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
+                            st.tb_hover_idx =
+                                st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
                         } else if st.is_drawing {
                             st.annot_curr = (mx, my);
                             if st.current_tool == ToolAction::Pencil {
                                 let (fx, fy) = (mx as f32, my as f32);
                                 let push = match st.pencil_pts.last() {
-                                    Some(&(lx, ly)) => (fx - lx) * (fx - lx) + (fy - ly) * (fy - ly) >= 2.25,
+                                    Some(&(lx, ly)) => {
+                                        (fx - lx) * (fx - lx) + (fy - ly) * (fy - ly) >= 2.25
+                                    }
                                     None => true,
                                 };
                                 if push {
@@ -2837,13 +3866,19 @@ unsafe extern "system" fn overlay_wnd_proc(
                             let cy = my.clamp(0, max_h);
                             let a = st.resize_anchor;
                             let n = match st.active_handle {
-                                HandleType::TopLeft => RectI::new(cx, cy, a.right() - cx, a.bottom() - cy),
+                                HandleType::TopLeft => {
+                                    RectI::new(cx, cy, a.right() - cx, a.bottom() - cy)
+                                }
                                 HandleType::Top => RectI::new(a.x, cy, a.w, a.bottom() - cy),
-                                HandleType::TopRight => RectI::new(a.x, cy, cx - a.x, a.bottom() - cy),
+                                HandleType::TopRight => {
+                                    RectI::new(a.x, cy, cx - a.x, a.bottom() - cy)
+                                }
                                 HandleType::Right => RectI::new(a.x, a.y, cx - a.x, a.h),
                                 HandleType::BottomRight => RectI::new(a.x, a.y, cx - a.x, cy - a.y),
                                 HandleType::Bottom => RectI::new(a.x, a.y, a.w, cy - a.y),
-                                HandleType::BottomLeft => RectI::new(cx, a.y, a.right() - cx, cy - a.y),
+                                HandleType::BottomLeft => {
+                                    RectI::new(cx, a.y, a.right() - cx, cy - a.y)
+                                }
                                 HandleType::Left => RectI::new(cx, a.y, a.right() - cx, a.h),
                                 HandleType::Inside => RectI::new(
                                     (mx - st.move_offset.0).clamp(0, (max_w - a.w).max(0)),
@@ -2855,34 +3890,62 @@ unsafe extern "system" fn overlay_wnd_proc(
                             };
                             st.selection = n;
                         } else {
-                            let hover = |s: &OverlayState| (
-                                s.tb_hover_idx, s.tb_hover_color_idx, s.tb_hover_custom_color,
-                                s.tb_hover_stroke_idx, s.char_bar_hover_id, s.hovered_char,
-                            );
+                            let hover = |s: &OverlayState| {
+                                (
+                                    s.tb_hover_idx,
+                                    s.tb_hover_color_idx,
+                                    s.tb_hover_custom_color,
+                                    s.tb_hover_stroke_idx,
+                                    s.char_bar_hover_id,
+                                    s.hovered_char,
+                                )
+                            };
                             let previous = hover(st);
-                            st.tb_hover_idx = st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
-                            st.tb_hover_color_idx = st.tb_color_rects.iter().position(|(_, r)| r.contains(mx, my));
-                            st.tb_hover_custom_color = !st.tb_custom_color_rect.is_empty() && st.tb_custom_color_rect.contains(mx, my);
-                            st.tb_hover_stroke_idx = st.tb_stroke_rects.iter().position(|(_, _, _, r)| r.contains(mx, my));
+                            st.tb_hover_idx =
+                                st.tb_buttons.iter().position(|b| b.rect.contains(mx, my));
+                            st.tb_hover_color_idx = st
+                                .tb_color_rects
+                                .iter()
+                                .position(|(_, r)| r.contains(mx, my));
+                            st.tb_hover_custom_color = !st.tb_custom_color_rect.is_empty()
+                                && st.tb_custom_color_rect.contains(mx, my);
+                            st.tb_hover_stroke_idx = st
+                                .tb_stroke_rects
+                                .iter()
+                                .position(|(_, _, _, r)| r.contains(mx, my));
                             st.char_bar_hover_id = if st.editing_char.is_some() {
-                                st.char_bar_btns.iter().find(|(_, _, r)| r.contains(mx, my)).map(|&(id, _, _)| id)
+                                st.char_bar_btns
+                                    .iter()
+                                    .find(|(_, _, r)| r.contains(mx, my))
+                                    .map(|&(id, _, _)| id)
                             } else {
                                 None
                             };
-                            if st.current_tool == ToolAction::CharEdit && !is_in_toolbar_ui(st, mx, my) {
+                            if st.current_tool == ToolAction::CharEdit
+                                && !is_in_toolbar_ui(st, mx, my)
+                            {
                                 st.hovered_char = find_char_unit_at(&st.char_units, mx, my, 4);
                             } else {
                                 st.hovered_char = None;
                             }
                             // Ctrl+A on multiple displays positions the toolbar on the cursor's monitor.
-                            let full = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                            let full = RectI::new(
+                                0,
+                                0,
+                                st.snapshot.width as i32,
+                                st.snapshot.height as i32,
+                            );
                             let changed = previous != hover(st);
                             if changed {
                                 st.copy_failed = false;
                             }
-                            redraw = changed || st.rt.is_none() || st.bg_bmp.is_none()
-                                || st.text_edit_hwnd.is_some() || st.char_edit_hwnd.is_some()
-                                || (st.monitors.len() > 1 && (st.selection == full || st.selection.is_empty()));
+                            redraw = changed
+                                || st.rt.is_none()
+                                || st.bg_bmp.is_none()
+                                || st.text_edit_hwnd.is_some()
+                                || st.char_edit_hwnd.is_some()
+                                || (st.monitors.len() > 1
+                                    && (st.selection == full || st.selection.is_empty()));
                         }
                     }
                 }
@@ -2901,7 +3964,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                 let mut opt = c.borrow_mut();
                 let st = opt.as_mut()?;
                 let pi = st.tb_pressed_idx.take()?;
-                let hit = st.tb_buttons.get(pi).filter(|b| b.rect.contains(mx, my)).map(|b| b.action);
+                let hit = st
+                    .tb_buttons
+                    .get(pi)
+                    .filter(|b| b.rect.contains(mx, my))
+                    .map(|b| b.action);
                 Some(hit)
             });
             if let Some(maybe_act) = tb_action {
@@ -2942,10 +4009,20 @@ unsafe extern "system" fn overlay_wnd_proc(
                     None
                 } else if st.is_drawing {
                     st.is_drawing = false;
-                    let r = RectI::new(st.annot_start.0, st.annot_start.1, mx - st.annot_start.0, my - st.annot_start.1).normalized();
+                    let r = RectI::new(
+                        st.annot_start.0,
+                        st.annot_start.1,
+                        mx - st.annot_start.0,
+                        my - st.annot_start.1,
+                    )
+                    .normalized();
                     match st.current_tool {
                         ToolAction::Rect if r.w >= 2 || r.h >= 2 => {
-                            st.annot_mgr.push(Annotation::Rect { rect: r, color: st.annot_color, width: st.annot_stroke });
+                            st.annot_mgr.push(Annotation::Rect {
+                                rect: r,
+                                color: st.annot_color,
+                                width: st.annot_stroke,
+                            });
                         }
                         ToolAction::Arrow => {
                             st.annot_mgr.push(Annotation::Arrow {
@@ -2957,11 +4034,26 @@ unsafe extern "system" fn overlay_wnd_proc(
                         }
                         ToolAction::Pencil if st.pencil_pts.len() >= 2 => {
                             let pts = std::mem::take(&mut st.pencil_pts);
-                            st.annot_mgr.push(Annotation::Pencil { points: pts, color: st.annot_color, width: st.annot_stroke });
+                            st.annot_mgr.push(Annotation::Pencil {
+                                points: pts,
+                                color: st.annot_color,
+                                width: st.annot_stroke,
+                            });
                         }
                         ToolAction::Mosaic if r.w >= 2 && r.h >= 2 => {
-                            if let Some((vr, patch, pw, ph)) = build_mosaic_patch(&st.snapshot.bgra, st.snapshot.width, st.snapshot.height, r, 10) {
-                                st.annot_mgr.push(Annotation::Mosaic { rect: vr, patch_bgra: patch, width: pw, height: ph });
+                            if let Some((vr, patch, pw, ph)) = build_mosaic_patch(
+                                &st.snapshot.bgra,
+                                st.snapshot.width,
+                                st.snapshot.height,
+                                r,
+                                10,
+                            ) {
+                                st.annot_mgr.push(Annotation::Mosaic {
+                                    rect: vr,
+                                    patch_bgra: patch,
+                                    width: pw,
+                                    height: ph,
+                                });
                             }
                         }
                         _ => {}
@@ -2977,7 +4069,11 @@ unsafe extern "system" fn overlay_wnd_proc(
                         st.selection = RectI::default();
                     }
                     st.active_handle = HandleType::None;
-                    if changed { Some(reset_char_state(st)) } else { None }
+                    if changed {
+                        Some(reset_char_state(st))
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
@@ -2997,21 +4093,31 @@ unsafe extern "system" fn overlay_wnd_proc(
 
             if matches_hotkey(vk, mods, &hk.snipping_cancel) || vk == 0x1B {
                 trigger_action(TbAction::Cancel);
-            } else if matches_hotkey(vk, mods, &hk.snipping_undo) || (mods == MOD_CONTROL && vk == b'Z' as u32) {
+            } else if matches_hotkey(vk, mods, &hk.snipping_undo)
+                || (mods == MOD_CONTROL && vk == b'Z' as u32)
+            {
                 trigger_action(TbAction::Undo);
             } else if matches_hotkey(vk, mods, &hk.snipping_pin) || vk == 0x72 {
                 trigger_action(TbAction::Pin);
             } else if matches_hotkey(vk, mods, &hk.snipping_confirm) || vk == 0x0D {
                 trigger_action(TbAction::Confirm);
-            } else if matches_hotkey(vk, mods, &hk.snipping_save) || (mods == MOD_CONTROL && vk == b'S' as u32) {
+            } else if matches_hotkey(vk, mods, &hk.snipping_save)
+                || (mods == MOD_CONTROL && vk == b'S' as u32)
+            {
                 trigger_action(TbAction::Save);
-            } else if matches_hotkey(vk, mods, &hk.snipping_ocr) || (mods == MOD_CONTROL && vk == b'O' as u32) || (mods == 0 && vk == b'O' as u32) {
+            } else if matches_hotkey(vk, mods, &hk.snipping_ocr)
+                || (mods == MOD_CONTROL && vk == b'O' as u32)
+                || (mods == 0 && vk == b'O' as u32)
+            {
                 trigger_action(TbAction::Ocr);
-            } else if matches_hotkey(vk, mods, &hk.snipping_select_all) || (mods == MOD_CONTROL && vk == b'A' as u32) {
+            } else if matches_hotkey(vk, mods, &hk.snipping_select_all)
+                || (mods == MOD_CONTROL && vk == b'A' as u32)
+            {
                 let handles = OVERLAY.with(|c| {
                     let mut opt = c.borrow_mut();
                     let st = opt.as_mut()?;
-                    st.selection = RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
+                    st.selection =
+                        RectI::new(0, 0, st.snapshot.width as i32, st.snapshot.height as i32);
                     st.state = SnippingState::Selected;
                     st.active_handle = HandleType::None;
                     st.resize_anchor = st.selection;
@@ -3050,14 +4156,25 @@ unsafe extern "system" fn overlay_wnd_proc(
                 });
                 paint_overlay();
             } else {
-                let selected = OVERLAY.with(|c| c.borrow().as_ref().is_some_and(|s| s.state == SnippingState::Selected));
+                let selected = OVERLAY.with(|c| {
+                    c.borrow()
+                        .as_ref()
+                        .is_some_and(|s| s.state == SnippingState::Selected)
+                });
                 if selected {
-                    if matches_hotkey(vk, mods, &hk.tool_rect) { trigger_action(TbAction::Tool(ToolAction::Rect)); }
-                    else if matches_hotkey(vk, mods, &hk.tool_arrow) { trigger_action(TbAction::Tool(ToolAction::Arrow)); }
-                    else if matches_hotkey(vk, mods, &hk.tool_pencil) { trigger_action(TbAction::Tool(ToolAction::Pencil)); }
-                    else if matches_hotkey(vk, mods, &hk.tool_text) { trigger_action(TbAction::Tool(ToolAction::Text)); }
-                    else if matches_hotkey(vk, mods, &hk.tool_mosaic) { trigger_action(TbAction::Tool(ToolAction::Mosaic)); }
-                    else if matches_hotkey(vk, mods, &hk.tool_char_edit) { trigger_action(TbAction::Tool(ToolAction::CharEdit)); }
+                    if matches_hotkey(vk, mods, &hk.tool_rect) {
+                        trigger_action(TbAction::Tool(ToolAction::Rect));
+                    } else if matches_hotkey(vk, mods, &hk.tool_arrow) {
+                        trigger_action(TbAction::Tool(ToolAction::Arrow));
+                    } else if matches_hotkey(vk, mods, &hk.tool_pencil) {
+                        trigger_action(TbAction::Tool(ToolAction::Pencil));
+                    } else if matches_hotkey(vk, mods, &hk.tool_text) {
+                        trigger_action(TbAction::Tool(ToolAction::Text));
+                    } else if matches_hotkey(vk, mods, &hk.tool_mosaic) {
+                        trigger_action(TbAction::Tool(ToolAction::Mosaic));
+                    } else if matches_hotkey(vk, mods, &hk.tool_char_edit) {
+                        trigger_action(TbAction::Tool(ToolAction::CharEdit));
+                    }
                 }
             }
             LRESULT(0)

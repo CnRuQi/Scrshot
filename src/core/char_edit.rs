@@ -149,7 +149,11 @@ fn extract_core_ink(bgra: &[u8], img_w: usize, reg: InkRegion, bg: [u8; 3]) -> [
         }
     }
     if pixels.is_empty() || max_d < 20 {
-        return if lum(bg) > 128 { [20, 20, 20] } else { [240, 240, 240] };
+        return if lum(bg) > 128 {
+            [20, 20, 20]
+        } else {
+            [240, 240, 240]
+        };
     }
     let thresh = (max_d as f64 * 0.78) as i32;
     let mut rs = Vec::new();
@@ -176,11 +180,21 @@ fn extract_core_ink(bgra: &[u8], img_w: usize, reg: InkRegion, bg: [u8; 3]) -> [
     [rs[mid], gs[mid], bs[mid]]
 }
 
-pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLine], dpr: f64) -> Vec<SingleCharUnit> {
+pub fn segment_all_lines(
+    bgra: &[u8],
+    img_w: usize,
+    img_h: usize,
+    lines: &[OcrLine],
+    dpr: f64,
+) -> Vec<SingleCharUnit> {
     if !valid_bgra_dims(bgra, img_w, img_h) {
         return Vec::new();
     }
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     let img_rect = RectI::new(
         0,
         0,
@@ -258,7 +272,12 @@ pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLi
                 let cw = ((max_x.saturating_sub(min_x) + 1) + 2)
                     .min(w.saturating_sub(cx))
                     .max(1);
-                let phys = RectI::new(wb.x + cx as i32, wb.y + line_top as i32, cw.max(4) as i32, line_h.max(4) as i32);
+                let phys = RectI::new(
+                    wb.x + cx as i32,
+                    wb.y + line_top as i32,
+                    cw.max(4) as i32,
+                    line_h.max(4) as i32,
+                );
                 let log = RectI::new(
                     (phys.x as f64 / dpr).round() as i32,
                     (phys.y as f64 / dpr).round() as i32,
@@ -294,7 +313,10 @@ pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLi
             }
 
             let active_w = max_x.saturating_sub(min_x) + 1;
-            let weights: Vec<f64> = chars.iter().map(|c| if is_full_width(*c) { 1.0 } else { 0.55 }).collect();
+            let weights: Vec<f64> = chars
+                .iter()
+                .map(|c| if is_full_width(*c) { 1.0 } else { 0.55 })
+                .collect();
             let total_w: f64 = weights.iter().sum::<f64>().max(1e-6);
             let mut splits = vec![min_x];
             let mut accum = 0.0;
@@ -303,7 +325,8 @@ pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLi
                 let ideal = min_x + (active_w as f64 * (accum / total_w)).round() as usize;
                 let avg_cw = (active_w / chars.len()).max(4);
                 let win = (avg_cw as f64 * 0.45).round().max(3.0) as usize;
-                let lb = (splits.last().copied().unwrap_or(min_x) + 2).max(ideal.saturating_sub(win));
+                let lb =
+                    (splits.last().copied().unwrap_or(min_x) + 2).max(ideal.saturating_sub(win));
                 let rb = max_x.saturating_sub(2).min(ideal.saturating_add(win));
                 let mut best_x = ideal.min(w.saturating_sub(1));
                 let mut best_cost = i32::MAX;
@@ -346,7 +369,12 @@ pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLi
                 } else {
                     (s1, s2.saturating_sub(s1).max(1))
                 };
-                let phys = RectI::new(wb.x + cfx as i32, wb.y + line_top as i32, cfw.max(4) as i32, line_h.max(4) as i32);
+                let phys = RectI::new(
+                    wb.x + cfx as i32,
+                    wb.y + line_top as i32,
+                    cfw.max(4) as i32,
+                    line_h.max(4) as i32,
+                );
                 let log = RectI::new(
                     (phys.x as f64 / dpr).round() as i32,
                     (phys.y as f64 / dpr).round() as i32,
@@ -384,7 +412,12 @@ pub fn segment_all_lines(bgra: &[u8], img_w: usize, img_h: usize, lines: &[OcrLi
     out
 }
 
-pub fn find_char_unit_at(units: &[SingleCharUnit], px: i32, py: i32, tolerance: i32) -> Option<usize> {
+pub fn find_char_unit_at(
+    units: &[SingleCharUnit],
+    px: i32,
+    py: i32,
+    tolerance: i32,
+) -> Option<usize> {
     let dist2 = |u: &SingleCharUnit| -> i64 {
         let (cx, cy) = u.logical_box.center();
         let dx = (cx as i64).saturating_sub(px as i64);
@@ -393,7 +426,9 @@ pub fn find_char_unit_at(units: &[SingleCharUnit], px: i32, py: i32, tolerance: 
     };
     let mut best: Option<(usize, i64)> = None;
     for (i, u) in units.iter().enumerate() {
-        let exp = u.logical_box.adjusted(-tolerance, -tolerance, tolerance, tolerance);
+        let exp = u
+            .logical_box
+            .adjusted(-tolerance, -tolerance, tolerance, tolerance);
         if exp.contains(px, py) {
             let d2 = dist2(u);
             if best.is_none_or(|(_, bd)| d2 < bd) {
@@ -417,7 +452,14 @@ pub fn find_char_unit_at(units: &[SingleCharUnit], px: i32, py: i32, tolerance: 
     best.map(|(i, _)| i)
 }
 
-pub fn analyze_char_font(bgra: &[u8], img_w: usize, img_h: usize, phys_box: RectI, ch_text: &str, dpr: f64) -> CharFontAttributes {
+pub fn analyze_char_font(
+    bgra: &[u8],
+    img_w: usize,
+    img_h: usize,
+    phys_box: RectI,
+    ch_text: &str,
+    dpr: f64,
+) -> CharFontAttributes {
     let mut attrs = CharFontAttributes {
         fg_color: [20, 20, 20],
         bg_color: [255, 255, 255],
@@ -428,7 +470,11 @@ pub fn analyze_char_font(bgra: &[u8], img_w: usize, img_h: usize, phys_box: Rect
     if !valid_bgra_dims(bgra, img_w, img_h) {
         return attrs;
     }
-    let dpr = if dpr.is_finite() && dpr > 0.0 { dpr } else { 1.0 };
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
     let vb = phys_box.intersected(RectI::new(
         0,
         0,
@@ -518,7 +564,11 @@ pub fn analyze_char_font(bgra: &[u8], img_w: usize, img_h: usize, phys_box: Rect
         },
         attrs.bg_color,
     );
-    let ink_h = if btm_ink >= top_ink { btm_ink - top_ink + 1 } else { h };
+    let ink_h = if btm_ink >= top_ink {
+        btm_ink - top_ink + 1
+    } else {
+        h
+    };
     attrs.font_size_pt = ((ink_h as f64 / dpr) * 0.82).round().clamp(8.0, 72.0) as i32;
     attrs.is_bold = (ink_count as f64 / (w * h) as f64) > 0.38;
 
@@ -546,7 +596,13 @@ pub fn analyze_char_font(bgra: &[u8], img_w: usize, img_h: usize, phys_box: Rect
     attrs
 }
 
-pub fn inpaint_char(bgra: &[u8], img_w: usize, img_h: usize, phys_box: RectI, padding: i32) -> CharInpaintResult {
+pub fn inpaint_char(
+    bgra: &[u8],
+    img_w: usize,
+    img_h: usize,
+    phys_box: RectI,
+    padding: i32,
+) -> CharInpaintResult {
     let empty_res = CharInpaintResult {
         success: false,
         patch_rect: RectI::default(),
@@ -583,7 +639,12 @@ pub fn inpaint_char(bgra: &[u8], img_w: usize, img_h: usize, phys_box: RectI, pa
     let mut bb = 0i64;
     for x in 0..pw {
         let tc = pixel_rgb(bgra, img_w, patch.x as usize + x, patch.y as usize);
-        let bc = pixel_rgb(bgra, img_w, patch.x as usize + x, (patch.bottom() - 1) as usize);
+        let bc = pixel_rgb(
+            bgra,
+            img_w,
+            patch.x as usize + x,
+            (patch.bottom() - 1) as usize,
+        );
         tr += tc[0] as i64;
         tg += tc[1] as i64;
         tb += tc[2] as i64;
@@ -591,8 +652,16 @@ pub fn inpaint_char(bgra: &[u8], img_w: usize, img_h: usize, phys_box: RectI, pa
         bg += bc[1] as i64;
         bb += bc[2] as i64;
     }
-    let avg_top = [(tr / pw as i64) as u8, (tg / pw as i64) as u8, (tb / pw as i64) as u8];
-    let avg_btm = [(br / pw as i64) as u8, (bg / pw as i64) as u8, (bb / pw as i64) as u8];
+    let avg_top = [
+        (tr / pw as i64) as u8,
+        (tg / pw as i64) as u8,
+        (tb / pw as i64) as u8,
+    ];
+    let avg_btm = [
+        (br / pw as i64) as u8,
+        (bg / pw as i64) as u8,
+        (bb / pw as i64) as u8,
+    ];
     let overall = [
         ((avg_top[0] as u16 + avg_btm[0] as u16) / 2) as u8,
         ((avg_top[1] as u16 + avg_btm[1] as u16) / 2) as u8,
@@ -605,7 +674,11 @@ pub fn inpaint_char(bgra: &[u8], img_w: usize, img_h: usize, phys_box: RectI, pa
     }
     out.resize(out_len, 0);
     for y in 0..ph {
-        let v = if ph > 1 { y as f64 / (ph - 1) as f64 } else { 0.0 };
+        let v = if ph > 1 {
+            y as f64 / (ph - 1) as f64
+        } else {
+            0.0
+        };
         let (r, g, b) = if has_grad {
             (
                 ((1.0 - v) * avg_top[0] as f64 + v * avg_btm[0] as f64).round() as u8,
@@ -647,11 +720,17 @@ mod tests {
         for y in 6..18 {
             for x in 8..18 {
                 let i = (y * w + x) * 4;
-                bgra[i] = 10; bgra[i + 1] = 10; bgra[i + 2] = 10; bgra[i + 3] = 255;
+                bgra[i] = 10;
+                bgra[i + 1] = 10;
+                bgra[i + 2] = 10;
+                bgra[i + 3] = 255;
             }
             for x in 30..40 {
                 let i = (y * w + x) * 4;
-                bgra[i] = 10; bgra[i + 1] = 10; bgra[i + 2] = 10; bgra[i + 3] = 255;
+                bgra[i] = 10;
+                bgra[i + 1] = 10;
+                bgra[i + 2] = 10;
+                bgra[i + 3] = 255;
             }
         }
         let line = OcrLine {

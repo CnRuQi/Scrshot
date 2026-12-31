@@ -26,7 +26,9 @@ pub struct TrayIcon {
 #[cfg(windows)]
 impl TrayIcon {
     pub fn create(hwnd: windows::Win32::Foundation::HWND, cfg: &AppConfig) -> Self {
-        use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NOTIFYICONDATAW};
+        use windows::Win32::UI::Shell::{
+            Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NOTIFYICONDATAW,
+        };
         let hicon_normal = create_tray_hicon(false);
         let hicon_badge = create_tray_hicon(true);
 
@@ -88,7 +90,9 @@ impl TrayIcon {
     }
 
     pub fn update_tooltip(&self, cfg: &AppConfig) {
-        use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_TIP, NIM_MODIFY, NOTIFYICONDATAW};
+        use windows::Win32::UI::Shell::{
+            Shell_NotifyIconW, NIF_ICON, NIF_TIP, NIM_MODIFY, NOTIFYICONDATAW,
+        };
         let ver = if self.has_badge && !self.pending_version.is_empty() {
             Some(self.pending_version.as_str())
         } else {
@@ -100,7 +104,11 @@ impl TrayIcon {
             hWnd: self.hwnd,
             uID: self.uid,
             uFlags: NIF_ICON | NIF_TIP,
-            hIcon: if self.has_badge { self.hicon_badge } else { self.hicon_normal },
+            hIcon: if self.has_badge {
+                self.hicon_badge
+            } else {
+                self.hicon_normal
+            },
             ..Default::default()
         };
         copy_wide(&tip, &mut nid.szTip);
@@ -125,7 +133,7 @@ impl TrayIcon {
 
     pub fn show_balloon(&self, title: &str, msg: &str, is_warning: bool) {
         use windows::Win32::UI::Shell::{
-            Shell_NotifyIconW, NIIF_INFO, NIIF_WARNING, NIF_INFO, NIM_MODIFY, NOTIFYICONDATAW,
+            Shell_NotifyIconW, NIF_INFO, NIIF_INFO, NIIF_WARNING, NIM_MODIFY, NOTIFYICONDATAW,
         };
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -144,13 +152,16 @@ impl TrayIcon {
 }
 
 #[cfg(windows)]
-pub fn show_tray_context_menu(hwnd: windows::Win32::Foundation::HWND, cfg: &AppConfig) -> Option<usize> {
+pub fn show_tray_context_menu(
+    hwnd: windows::Win32::Foundation::HWND,
+    cfg: &AppConfig,
+) -> Option<usize> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow,
-        TrackPopupMenu, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+        TrackPopupMenu, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY,
+        TPM_RETURNCMD, TPM_RIGHTBUTTON,
     };
 
     let dark = is_dark_mode(cfg.theme_mode);
@@ -244,9 +255,21 @@ fn format_tooltip(cfg: &AppConfig, new_ver: Option<&str>) -> String {
     if let Some(v) = new_ver {
         return format!("Scrshot 截贴图工具 — 发现新版本 v{v}，请在「设置」中查看更新");
     }
-    let s = if cfg.hotkeys.global_snipping.trim().is_empty() { "未设置" } else { &cfg.hotkeys.global_snipping };
-    let f = if cfg.hotkeys.global_full_screen.trim().is_empty() { "未设置" } else { &cfg.hotkeys.global_full_screen };
-    let p = if cfg.hotkeys.global_pin.trim().is_empty() { "未设置" } else { &cfg.hotkeys.global_pin };
+    let s = if cfg.hotkeys.global_snipping.trim().is_empty() {
+        "未设置"
+    } else {
+        &cfg.hotkeys.global_snipping
+    };
+    let f = if cfg.hotkeys.global_full_screen.trim().is_empty() {
+        "未设置"
+    } else {
+        &cfg.hotkeys.global_full_screen
+    };
+    let p = if cfg.hotkeys.global_pin.trim().is_empty() {
+        "未设置"
+    } else {
+        &cfg.hotkeys.global_pin
+    };
     format!("Scrshot 截贴图工具\n截屏: {s} | 全屏: {f} | 贴图: {p}")
 }
 

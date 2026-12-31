@@ -134,7 +134,10 @@ fn read_personalize_dword(value_name: &str) -> Option<u32> {
     let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
         .encode_utf16()
         .collect();
-    let val_name: Vec<u16> = value_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let val_name: Vec<u16> = value_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let mut hkey = HKEY::default();
     let rc = unsafe {
         RegOpenKeyExW(
@@ -181,7 +184,9 @@ pub fn detect_system_is_dark() -> bool {
 /// Returns `true` when Windows system animations are disabled (reduced motion preference).
 #[cfg(windows)]
 pub fn detect_reduce_motion() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
 
     let mut enabled: i32 = 1;
     let ok = unsafe {
@@ -333,15 +338,31 @@ mod tests {
             ("white on primary", 0xFFFFFF, p.primary),
             ("white on primary_hover", 0xFFFFFF, p.primary_hover),
             ("white on primary_pressed", 0xFFFFFF, p.primary_pressed),
-            ("primary_soft_text on primary_soft", p.primary_soft_text, p.primary_soft),
+            (
+                "primary_soft_text on primary_soft",
+                p.primary_soft_text,
+                p.primary_soft,
+            ),
             ("primary_soft_text on card", p.primary_soft_text, p.card),
             ("primary_soft_text on canvas", p.primary_soft_text, p.canvas),
-            ("primary_soft_text on sidebar", p.primary_soft_text, p.sidebar),
+            (
+                "primary_soft_text on sidebar",
+                p.primary_soft_text,
+                p.sidebar,
+            ),
             ("white on success", 0xFFFFFF, p.success),
             ("white on success_pressed", 0xFFFFFF, p.success_pressed),
-            ("success_text on success_soft", p.success_text, p.success_soft),
+            (
+                "success_text on success_soft",
+                p.success_text,
+                p.success_soft,
+            ),
             ("success_text on card", p.success_text, p.card),
-            ("warning_text on warning_soft", p.warning_text, p.warning_soft),
+            (
+                "warning_text on warning_soft",
+                p.warning_text,
+                p.warning_soft,
+            ),
             ("warning_text on card", p.warning_text, p.card),
             ("white on danger", 0xFFFFFF, p.danger),
             ("white on danger_hover", 0xFFFFFF, p.danger_hover),

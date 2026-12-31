@@ -13,7 +13,9 @@ pub fn svg_bytes(name: &str) -> Option<&'static [u8]> {
         "tool_char_edit" => include_bytes!("../../resources/icons/toolbar/tool_char_edit.svg"),
         "tool_ocr" => include_bytes!("../../resources/icons/toolbar/tool_ocr.svg"),
         "tool_formula" => include_bytes!("../../resources/icons/toolbar/tool_formula.svg"),
-        "tool_scroll_capture" => include_bytes!("../../resources/icons/toolbar/tool_scroll_capture.svg"),
+        "tool_scroll_capture" => {
+            include_bytes!("../../resources/icons/toolbar/tool_scroll_capture.svg")
+        }
         "tool_gif" => include_bytes!("../../resources/icons/toolbar/tool_gif.svg"),
         "tool_undo" => include_bytes!("../../resources/icons/toolbar/tool_undo.svg"),
         "tool_pin" => include_bytes!("../../resources/icons/toolbar/tool_pin.svg"),
@@ -22,8 +24,12 @@ pub fn svg_bytes(name: &str) -> Option<&'static [u8]> {
         "tool_confirm" => include_bytes!("../../resources/icons/toolbar/tool_confirm.svg"),
         "tool_palette" => include_bytes!("../../resources/icons/toolbar/tool_palette.svg"),
         "tool_stroke_thin" => include_bytes!("../../resources/icons/toolbar/tool_stroke_thin.svg"),
-        "tool_stroke_medium" => include_bytes!("../../resources/icons/toolbar/tool_stroke_medium.svg"),
-        "tool_stroke_thick" => include_bytes!("../../resources/icons/toolbar/tool_stroke_thick.svg"),
+        "tool_stroke_medium" => {
+            include_bytes!("../../resources/icons/toolbar/tool_stroke_medium.svg")
+        }
+        "tool_stroke_thick" => {
+            include_bytes!("../../resources/icons/toolbar/tool_stroke_thick.svg")
+        }
         _ => return None,
     })
 }
@@ -70,8 +76,13 @@ pub fn app_icon_rgba(size_px: u32) -> Vec<u8> {
     if base.width() == size_px && base.height() == size_px {
         base.as_raw().clone()
     } else {
-        image::imageops::resize(base, size_px, size_px, image::imageops::FilterType::Lanczos3)
-            .into_raw()
+        image::imageops::resize(
+            base,
+            size_px,
+            size_px,
+            image::imageops::FilterType::Lanczos3,
+        )
+        .into_raw()
     }
 }
 

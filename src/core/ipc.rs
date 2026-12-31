@@ -102,7 +102,11 @@ pub fn focus_window_by_title(_title: &str) -> bool {
     false
 }
 
-pub fn spawn_ui_child(mode: &str, instance_name: &str, extra_args: &[(&str, String)]) -> Option<std::process::Child> {
+pub fn spawn_ui_child(
+    mode: &str,
+    instance_name: &str,
+    extra_args: &[(&str, String)],
+) -> Option<std::process::Child> {
     let mut cmd = Command::new(exe_path());
     cmd.arg("--ui")
         .arg(mode)
@@ -119,5 +123,8 @@ pub fn make_temp_handoff_path(prefix: &str, ext: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    super::paths::temp_dir().join(format!("scrshot_{prefix}_{}_{stamp}.{ext}", std::process::id()))
+    super::paths::temp_dir().join(format!(
+        "scrshot_{prefix}_{}_{stamp}.{ext}",
+        std::process::id()
+    ))
 }

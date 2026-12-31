@@ -36,7 +36,12 @@ struct ScrollSession {
 static SCROLL_STATE: Mutex<Option<ScrollSession>> = Mutex::new(None);
 
 #[cfg(windows)]
-pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: usize, init_h: usize) {
+pub fn start_scroll_capture(
+    capture_rect: RectI,
+    initial_bgra: Vec<u8>,
+    init_w: usize,
+    init_h: usize,
+) {
     use windows::core::PCWSTR;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, HOT_KEY_MODIFIERS};
@@ -54,7 +59,9 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
     }
     let mon = monitor_at_rect(norm);
     let scale = mon.as_ref().map_or(1.0, |m| m.scale()) as f32;
-    let work = mon.map(|m| m.work_rect).unwrap_or(RectI::new(0, 0, 1920, 1080));
+    let work = mon
+        .map(|m| m.work_rect)
+        .unwrap_or(RectI::new(0, 0, 1920, 1080));
     let dark = current_is_dark();
 
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
@@ -128,8 +135,12 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
     };
 
     unsafe {
-        let _ = SetWindowDisplayAffinity(outline_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
-        let _ = SetWindowDisplayAffinity(pill_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
+        let _ = SetWindowDisplayAffinity(
+            outline_hwnd,
+            WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE),
+        );
+        let _ =
+            SetWindowDisplayAffinity(pill_hwnd, WINDOW_DISPLAY_AFFINITY(WDA_EXCLUDEFROMCAPTURE));
         let _ = RegisterHotKey(Some(pill_hwnd), HK_ESC, HOT_KEY_MODIFIERS(0), 0x1B);
     }
 
@@ -153,11 +164,20 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
                 break;
             }
             let frame = capture_rect_physical(norm);
-            if frame.is_valid() && stitcher.append_frame(frame.bgra, frame.width, frame.height).is_some() {
+            if frame.is_valid()
+                && stitcher
+                    .append_frame(frame.bgra, frame.width, frame.height)
+                    .is_some()
+            {
                 th_t.store(stitcher.total_height(), Ordering::Relaxed);
                 fc_t.store(stitcher.frame_count(), Ordering::Relaxed);
                 unsafe {
-                    let _ = PostMessageW(Some(HWND(pill_raw as _)), WM_SCROLL_UPDATED, WPARAM(0), LPARAM(0));
+                    let _ = PostMessageW(
+                        Some(HWND(pill_raw as _)),
+                        WM_SCROLL_UPDATED,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
                 }
             }
         }
@@ -191,7 +211,14 @@ pub fn start_scroll_capture(capture_rect: RectI, initial_bgra: Vec<u8>, init_w: 
         });
     }
 
-    render_outline(outline_hwnd, norm.w + 8, norm.h + 8, norm.x - 4, norm.y - 4, dark);
+    render_outline(
+        outline_hwnd,
+        norm.w + 8,
+        norm.h + 8,
+        norm.x - 4,
+        norm.y - 4,
+        dark,
+    );
     render_pill(pill_hwnd, px, py);
     unsafe {
         let _ = ShowWindow(outline_hwnd, SW_SHOWNOACTIVATE);
@@ -217,7 +244,10 @@ fn teardown_session(mut s: ScrollSession) -> Option<ScrollStitcher> {
 
 #[cfg(windows)]
 pub fn stop_scroll_capture() {
-    let taken = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let taken = SCROLL_STATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
     if let Some(s) = taken {
         drop(teardown_session(s));
         trim_working_set();
@@ -225,7 +255,14 @@ pub fn stop_scroll_capture() {
 }
 
 #[cfg(windows)]
-fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32, y: i32, dark: bool) {
+fn render_outline(
+    hwnd: windows::Win32::Foundation::HWND,
+    w: i32,
+    h: i32,
+    x: i32,
+    y: i32,
+    dark: bool,
+) {
     use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
@@ -236,7 +273,10 @@ fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32
     if w <= 0 || h <= 0 {
         return;
     }
-    let Some(buf_len) = (w as usize).checked_mul(h as usize).and_then(|v| v.checked_mul(4)) else {
+    let Some(buf_len) = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|v| v.checked_mul(4))
+    else {
         return;
     };
     let pal = palette_for(dark);
@@ -282,8 +322,23 @@ fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32
                 let dst = POINT { x, y };
                 let src = POINT { x: 0, y: 0 };
                 let sz = SIZE { cx: w, cy: h };
-                let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                let _ = UpdateLayeredWindow(hwnd, None, Some(&dst), Some(&sz), Some(dc), Some(&src), COLORREF(0), Some(&bf), ULW_ALPHA);
+                let bf = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let _ = UpdateLayeredWindow(
+                    hwnd,
+                    None,
+                    Some(&dst),
+                    Some(&sz),
+                    Some(dc),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&bf),
+                    ULW_ALPHA,
+                );
                 SelectObject(dc, old);
             }
             let _ = DeleteObject(hbm.into());
@@ -294,6 +349,7 @@ fn render_outline(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32, x: i32
 
 #[cfg(windows)]
 fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
+    use crate::native_ui::annotations::{d2d_color, with_d2d_dw};
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{COLORREF, POINT, RECT, SIZE};
     use windows::Win32::Graphics::Direct2D::Common::{
@@ -315,7 +371,6 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
         AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
-    use crate::native_ui::annotations::{d2d_color, with_d2d_dw};
 
     let info = {
         let g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -363,15 +418,31 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                 let drawn = with_d2d_dw(|d2d, dw| {
                     let rtp = D2D1_RENDER_TARGET_PROPERTIES {
                         r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                        dpiX: 96.0, dpiY: 96.0, usage: D2D1_RENDER_TARGET_USAGE_NONE, ..Default::default()
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                        ..Default::default()
                     };
                     if let Ok(rt) = d2d.CreateDCRenderTarget(&rtp) {
-                        let rc = RECT { left: 0, top: 0, right: w, bottom: h };
+                        let rc = RECT {
+                            left: 0,
+                            top: 0,
+                            right: w,
+                            bottom: h,
+                        };
                         if rt.BindDC(dc, &rc).is_ok() {
                             rt.BeginDraw();
                             rt.Clear(Some(&d2d_color(0, 0.0)));
-                            let pr = D2D_RECT_F { left: SHADOW_M as f32, top: SHADOW_M as f32, right: (w - SHADOW_M) as f32, bottom: (h - SHADOW_M) as f32 };
+                            let pr = D2D_RECT_F {
+                                left: SHADOW_M as f32,
+                                top: SHADOW_M as f32,
+                                right: (w - SHADOW_M) as f32,
+                                bottom: (h - SHADOW_M) as f32,
+                            };
                             let rad = (18.0 * sc).min((pr.bottom - pr.top) * 0.5);
                             let btn_rad = (11.0 * sc).min((sr.h as f32) * 0.5);
                             for r in (1..=3).rev() {
@@ -379,19 +450,44 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                 let a = (if dark { 0.14 } else { 0.08 }) * ratio;
                                 if let Ok(sb) = rt.CreateSolidColorBrush(&d2d_color(0, a), None) {
                                     let rf = r as f32 * 1.4;
-                                    rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: pr.left - rf, top: pr.top - rf * 0.5 + 1.5 * sc, right: pr.right + rf, bottom: pr.bottom + rf + 1.5 * sc }, radiusX: rad + rf * 0.5, radiusY: rad + rf * 0.5 }, &sb);
+                                    rt.FillRoundedRectangle(
+                                        &D2D1_ROUNDED_RECT {
+                                            rect: D2D_RECT_F {
+                                                left: pr.left - rf,
+                                                top: pr.top - rf * 0.5 + 1.5 * sc,
+                                                right: pr.right + rf,
+                                                bottom: pr.bottom + rf + 1.5 * sc,
+                                            },
+                                            radiusX: rad + rf * 0.5,
+                                            radiusY: rad + rf * 0.5,
+                                        },
+                                        &sb,
+                                    );
                                 }
                             }
                             if let (Ok(bg), Ok(bd), Ok(hl)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(pal.card, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.card_border, 0.95), None),
-                                rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }), None),
+                                rt.CreateSolidColorBrush(
+                                    &d2d_color(0xFFFFFF, if dark { 0.10 } else { 0.68 }),
+                                    None,
+                                ),
                             ) {
-                                let rr = D2D1_ROUNDED_RECT { rect: pr, radiusX: rad, radiusY: rad };
+                                let rr = D2D1_ROUNDED_RECT {
+                                    rect: pr,
+                                    radiusX: rad,
+                                    radiusY: rad,
+                                };
                                 rt.FillRoundedRectangle(&rr, &bg);
                                 rt.DrawLine(
-                                    windows_numerics::Vector2 { X: pr.left + rad, Y: pr.top + 1.0 },
-                                    windows_numerics::Vector2 { X: pr.right - rad, Y: pr.top + 1.0 },
+                                    windows_numerics::Vector2 {
+                                        X: pr.left + rad,
+                                        Y: pr.top + 1.0,
+                                    },
+                                    windows_numerics::Vector2 {
+                                        X: pr.right - rad,
+                                        Y: pr.top + 1.0,
+                                    },
                                     &hl,
                                     1.0,
                                     None,
@@ -402,26 +498,80 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                             let loc: Vec<u16> = "zh-CN\0".encode_utf16().collect();
                             let label = format!("长截图 · 高度 {total_h}px ({frames}帧)");
                             if let (Ok(tf), Ok(tb)) = (
-                                dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0 * sc, PCWSTR(loc.as_ptr())),
+                                dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_NORMAL,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    12.0 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ),
                                 rt.CreateSolidColorBrush(&d2d_color(pal.text_primary, 1.0), None),
                             ) {
                                 let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                                 let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                 let lw: Vec<u16> = label.encode_utf16().collect();
-                                rt.DrawText(&lw, &tf, &D2D_RECT_F { left: pr.left + 14.0 * sc, top: pr.top, right: sr.x as f32 - 6.0 * sc, bottom: pr.bottom }, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                rt.DrawText(
+                                    &lw,
+                                    &tf,
+                                    &D2D_RECT_F {
+                                        left: pr.left + 14.0 * sc,
+                                        top: pr.top,
+                                        right: sr.x as f32 - 6.0 * sc,
+                                        bottom: pr.bottom,
+                                    },
+                                    &tb,
+                                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                    DWRITE_MEASURING_MODE_NATURAL,
+                                );
                             }
-                            let save_bg = if pressed == 1 && hover == 1 { pal.primary_pressed } else if hover == 1 { pal.primary_hover } else { pal.primary };
+                            let save_bg = if pressed == 1 && hover == 1 {
+                                pal.primary_pressed
+                            } else if hover == 1 {
+                                pal.primary_hover
+                            } else {
+                                pal.primary
+                            };
                             if let (Ok(sb), Ok(wb)) = (
                                 rt.CreateSolidColorBrush(&d2d_color(save_bg, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(0xFFFFFF, 1.0), None),
                             ) {
-                                let br = D2D_RECT_F { left: sr.x as f32, top: sr.y as f32, right: sr.right() as f32, bottom: sr.bottom() as f32 };
-                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: btn_rad, radiusY: btn_rad }, &sb);
-                                if let Ok(bf) = dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0 * sc, PCWSTR(loc.as_ptr())) {
+                                let br = D2D_RECT_F {
+                                    left: sr.x as f32,
+                                    top: sr.y as f32,
+                                    right: sr.right() as f32,
+                                    bottom: sr.bottom() as f32,
+                                };
+                                rt.FillRoundedRectangle(
+                                    &D2D1_ROUNDED_RECT {
+                                        rect: br,
+                                        radiusX: btn_rad,
+                                        radiusY: btn_rad,
+                                    },
+                                    &sb,
+                                );
+                                if let Ok(bf) = dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    12.0 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ) {
                                     let _ = bf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                                    let _ = bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                                    let _ =
+                                        bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                     let tw: Vec<u16> = "保存".encode_utf16().collect();
-                                    rt.DrawText(&tw, &bf, &br, &wb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                    rt.DrawText(
+                                        &tw,
+                                        &bf,
+                                        &br,
+                                        &wb,
+                                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                        DWRITE_MEASURING_MODE_NATURAL,
+                                    );
                                 }
                             }
                             let (cancel_bg, cancel_fg) = if pressed == 2 && hover == 2 {
@@ -435,13 +585,41 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                                 rt.CreateSolidColorBrush(&d2d_color(cancel_bg, 1.0), None),
                                 rt.CreateSolidColorBrush(&d2d_color(cancel_fg, 1.0), None),
                             ) {
-                                let br = D2D_RECT_F { left: cr.x as f32, top: cr.y as f32, right: cr.right() as f32, bottom: cr.bottom() as f32 };
-                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: btn_rad, radiusY: btn_rad }, &cb);
-                                if let Ok(bf) = dw.CreateTextFormat(PCWSTR(fam.as_ptr()), None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0 * sc, PCWSTR(loc.as_ptr())) {
+                                let br = D2D_RECT_F {
+                                    left: cr.x as f32,
+                                    top: cr.y as f32,
+                                    right: cr.right() as f32,
+                                    bottom: cr.bottom() as f32,
+                                };
+                                rt.FillRoundedRectangle(
+                                    &D2D1_ROUNDED_RECT {
+                                        rect: br,
+                                        radiusX: btn_rad,
+                                        radiusY: btn_rad,
+                                    },
+                                    &cb,
+                                );
+                                if let Ok(bf) = dw.CreateTextFormat(
+                                    PCWSTR(fam.as_ptr()),
+                                    None,
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL,
+                                    12.0 * sc,
+                                    PCWSTR(loc.as_ptr()),
+                                ) {
                                     let _ = bf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                                    let _ = bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                                    let _ =
+                                        bf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                                     let tw: Vec<u16> = "取消".encode_utf16().collect();
-                                    rt.DrawText(&tw, &bf, &br, &tb, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                                    rt.DrawText(
+                                        &tw,
+                                        &bf,
+                                        &br,
+                                        &tb,
+                                        D2D1_DRAW_TEXT_OPTIONS_NONE,
+                                        DWRITE_MEASURING_MODE_NATURAL,
+                                    );
                                 }
                             }
                             let _ = rt.EndDraw(None, None);
@@ -454,8 +632,23 @@ fn render_pill(hwnd: windows::Win32::Foundation::HWND, x: i32, y: i32) {
                     let dst = POINT { x, y };
                     let src = POINT { x: 0, y: 0 };
                     let sz = SIZE { cx: w, cy: h };
-                    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                    let _ = UpdateLayeredWindow(hwnd, None, Some(&dst), Some(&sz), Some(dc), Some(&src), COLORREF(0), Some(&bf), ULW_ALPHA);
+                    let bf = BLENDFUNCTION {
+                        BlendOp: AC_SRC_OVER as u8,
+                        BlendFlags: 0,
+                        SourceConstantAlpha: 255,
+                        AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    let _ = UpdateLayeredWindow(
+                        hwnd,
+                        None,
+                        Some(&dst),
+                        Some(&sz),
+                        Some(dc),
+                        Some(&src),
+                        COLORREF(0),
+                        Some(&bf),
+                        ULW_ALPHA,
+                    );
                 }
                 SelectObject(dc, old);
             }
@@ -502,7 +695,9 @@ unsafe extern "system" fn pill_wnd_proc(
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let over_btn = {
                     let g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                    g.as_ref().is_some_and(|s| s.save_rect.contains(pt.x, pt.y) || s.cancel_rect.contains(pt.x, pt.y))
+                    g.as_ref().is_some_and(|s| {
+                        s.save_rect.contains(pt.x, pt.y) || s.cancel_rect.contains(pt.x, pt.y)
+                    })
                 };
                 if let Ok(cur) = LoadCursorW(None, if over_btn { IDC_HAND } else { IDC_ARROW }) {
                     SetCursor(Some(cur));
@@ -534,9 +729,22 @@ unsafe extern "system" fn pill_wnd_proc(
             let changed = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    let h = if s.save_rect.contains(mx, my) { 1 } else if s.cancel_rect.contains(mx, my) { 2 } else { 0 };
-                    if h != s.hover_btn { s.hover_btn = h; true } else { false }
-                } else { false }
+                    let h = if s.save_rect.contains(mx, my) {
+                        1
+                    } else if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else {
+                        0
+                    };
+                    if h != s.hover_btn {
+                        s.hover_btn = h;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -549,8 +757,15 @@ unsafe extern "system" fn pill_wnd_proc(
             let changed = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    if s.hover_btn != 0 { s.hover_btn = 0; true } else { false }
-                } else { false }
+                    if s.hover_btn != 0 {
+                        s.hover_btn = 0;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -563,8 +778,15 @@ unsafe extern "system" fn pill_wnd_proc(
             let changed = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    if s.pressed_btn != 0 { s.pressed_btn = 0; true } else { false }
-                } else { false }
+                    if s.pressed_btn != 0 {
+                        s.pressed_btn = 0;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             };
             if changed {
                 let mut rc = RECT::default();
@@ -585,7 +807,9 @@ unsafe extern "system" fn pill_wnd_proc(
             };
             if let Some(mut s) = taken {
                 s.stop_flag.store(true, Ordering::Release);
-                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(windows::Win32::Foundation::HWND(s.outline_hwnd as _));
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(
+                    windows::Win32::Foundation::HWND(s.outline_hwnd as _),
+                );
                 drop(s.worker.take());
                 trim_working_set();
             }
@@ -597,11 +821,19 @@ unsafe extern "system" fn pill_wnd_proc(
             let hit = {
                 let mut g = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(s) = g.as_mut() {
-                    let h = if s.save_rect.contains(mx, my) { 1 } else if s.cancel_rect.contains(mx, my) { 2 } else { 0 };
+                    let h = if s.save_rect.contains(mx, my) {
+                        1
+                    } else if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else {
+                        0
+                    };
                     s.pressed_btn = h;
                     s.hover_btn = h;
                     h
-                } else { 0 }
+                } else {
+                    0
+                }
             };
             if hit != 0 {
                 SetCapture(hwnd);
@@ -619,23 +851,41 @@ unsafe extern "system" fn pill_wnd_proc(
                 if let Some(s) = g.as_mut() {
                     let p = s.pressed_btn;
                     s.pressed_btn = 0;
-                    let over = if s.save_rect.contains(mx, my) { 1 } else if s.cancel_rect.contains(mx, my) { 2 } else { 0 };
+                    let over = if s.save_rect.contains(mx, my) {
+                        1
+                    } else if s.cancel_rect.contains(mx, my) {
+                        2
+                    } else {
+                        0
+                    };
                     s.hover_btn = over;
-                    if p != 0 && p == over { p } else { 0 }
-                } else { 0 }
+                    if p != 0 && p == over {
+                        p
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                }
             };
             let _ = ReleaseCapture();
             if action == 2 {
                 stop_scroll_capture();
             } else if action == 1 {
-                let taken = SCROLL_STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
+                let taken = SCROLL_STATE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
                 if let Some(s) = taken {
                     if let Some(stitcher) = teardown_session(s) {
                         let (pixels, w, h) = stitcher.take_image();
                         if w > 0 && h > 0 && !pixels.is_empty() {
                             let pix_arc = Arc::new(pixels);
                             let p2 = pix_arc.clone();
-                            let default_name = format!("Scrshot_Long_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
+                            let default_name = format!(
+                                "Scrshot_Long_{}.png",
+                                Local::now().format("%Y%m%d_%H%M%S")
+                            );
                             let res = save_with_policy(
                                 &default_name,
                                 "保存长截图",

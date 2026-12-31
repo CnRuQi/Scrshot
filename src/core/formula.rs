@@ -64,11 +64,15 @@ fn drain_pipe_capped<R: Read>(mut reader: R, cap: usize) -> (Vec<u8>, bool) {
 }
 
 #[cfg(windows)]
-struct ProcessJobGuard(windows::Win32::Foundation::HANDLE);
+pub(crate) struct ProcessJobGuard(windows::Win32::Foundation::HANDLE);
+
+// Windows kernel HANDLEs can be closed from any thread; ownership of the handle moves with the guard.
+#[cfg(windows)]
+unsafe impl Send for ProcessJobGuard {}
 
 #[cfg(windows)]
 impl ProcessJobGuard {
-    fn attach(child: &std::process::Child) -> Option<Self> {
+    pub(crate) fn attach(child: &std::process::Child) -> Option<Self> {
         use std::os::windows::io::AsRawHandle;
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::JobObjects::{
@@ -182,7 +186,10 @@ pub(crate) fn run_command_with_timeout(
     })
 }
 
-pub(crate) fn read_http_string_capped(resp: ureq::Response, max_bytes: usize) -> Result<String, String> {
+pub(crate) fn read_http_string_capped(
+    resp: ureq::Response,
+    max_bytes: usize,
+) -> Result<String, String> {
     let mut buf = Vec::new();
     resp.into_reader()
         .take(max_bytes as u64)
@@ -395,7 +402,9 @@ fn convert_latex_to_mathml_body(latex: &str) -> String {
     s.push_str(rest);
 
     // 2. Symbol commands (skip <mtext>...</mtext>)
-    if let Some(cmd_re) = CMD_RE.get_or_init(|| Regex::new(r"(?s)(<mtext>.*?</mtext>)|(\\[a-zA-Z]+)").ok()) {
+    if let Some(cmd_re) =
+        CMD_RE.get_or_init(|| Regex::new(r"(?s)(<mtext>.*?</mtext>)|(\\[a-zA-Z]+)").ok())
+    {
         let mut out = String::with_capacity(s.len());
         let mut last = 0usize;
         for cap in cmd_re.captures_iter(&s) {
@@ -417,7 +426,9 @@ fn convert_latex_to_mathml_body(latex: &str) -> String {
     }
 
     // 3. Spacing commands (no lookahead needed in Rust regex crate)
-    if let Some(space_re) = SPACE_RE.get_or_init(|| Regex::new(r"(?s)(<mtext>.*?</mtext>)|(\\[,;!])|(\\(?:quad|qquad))\b").ok()) {
+    if let Some(space_re) = SPACE_RE
+        .get_or_init(|| Regex::new(r"(?s)(<mtext>.*?</mtext>)|(\\[,;!])|(\\(?:quad|qquad))\b").ok())
+    {
         let mut out = String::with_capacity(s.len());
         let mut last = 0usize;
         for cap in space_re.captures_iter(&s) {
@@ -460,25 +471,45 @@ fn convert_latex_to_mathml_body(latex: &str) -> String {
     for _ in 0..32 {
         let prev = s.clone();
         if let Some(r) = sub_sup_re {
-            s = r.replace_all(&s, "<msubsup><mrow>$1</mrow><mrow>$2$3</mrow><mrow>$4$5</mrow></msubsup>").into_owned();
+            s = r
+                .replace_all(
+                    &s,
+                    "<msubsup><mrow>$1</mrow><mrow>$2$3</mrow><mrow>$4$5</mrow></msubsup>",
+                )
+                .into_owned();
         }
         if let Some(r) = sup_sub_re {
-            s = r.replace_all(&s, "<msubsup><mrow>$1</mrow><mrow>$4$5</mrow><mrow>$2$3</mrow></msubsup>").into_owned();
+            s = r
+                .replace_all(
+                    &s,
+                    "<msubsup><mrow>$1</mrow><mrow>$4$5</mrow><mrow>$2$3</mrow></msubsup>",
+                )
+                .into_owned();
         }
         if let Some(r) = sub_re {
-            s = r.replace_all(&s, "<msub><mrow>$1</mrow><mrow>$2$3</mrow></msub>").into_owned();
+            s = r
+                .replace_all(&s, "<msub><mrow>$1</mrow><mrow>$2$3</mrow></msub>")
+                .into_owned();
         }
         if let Some(r) = sup_re {
-            s = r.replace_all(&s, "<msup><mrow>$1</mrow><mrow>$2$3</mrow></msup>").into_owned();
+            s = r
+                .replace_all(&s, "<msup><mrow>$1</mrow><mrow>$2$3</mrow></msup>")
+                .into_owned();
         }
         if let Some(r) = frac_re {
-            s = r.replace_all(&s, "<mfrac><mrow>$1</mrow><mrow>$2</mrow></mfrac>").into_owned();
+            s = r
+                .replace_all(&s, "<mfrac><mrow>$1</mrow><mrow>$2</mrow></mfrac>")
+                .into_owned();
         }
         if let Some(r) = rootn_re {
-            s = r.replace_all(&s, "<mroot><mrow>$2</mrow><mrow>$1</mrow></mroot>").into_owned();
+            s = r
+                .replace_all(&s, "<mroot><mrow>$2</mrow><mrow>$1</mrow></mroot>")
+                .into_owned();
         }
         if let Some(r) = sqrt_re {
-            s = r.replace_all(&s, "<msqrt><mrow>$1</mrow></msqrt>").into_owned();
+            s = r
+                .replace_all(&s, "<msqrt><mrow>$1</mrow></msqrt>")
+                .into_owned();
         }
         if s == prev {
             break;
@@ -581,7 +612,13 @@ fn strip_dollar_wrappers(raw: &str) -> String {
     }
 }
 
-pub fn recognize_formula(bgra: &[u8], width: u32, height: u32, preferred_mode: &str, cfg: &AppConfig) -> FormulaOcrResult {
+pub fn recognize_formula(
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    preferred_mode: &str,
+    cfg: &AppConfig,
+) -> FormulaOcrResult {
     let start = Instant::now();
     if preferred_mode == "Offline" {
         return if is_offline_formula_ready() {
@@ -605,7 +642,8 @@ pub fn recognize_formula(bgra: &[u8], width: u32, height: u32, preferred_mode: &
         return FormulaOcrResult {
             success: false,
             is_auth_error: true,
-            error_message: "在线识别需要 SimpleTeX Token。\n可在右上角配置，或安装离线识别插件。".into(),
+            error_message: "在线识别需要 SimpleTeX Token。\n可在右上角配置，或安装离线识别插件。"
+                .into(),
             engine_name: "在线云端通道".into(),
             elapsed_ms: start.elapsed().as_millis() as u64,
             ..Default::default()
@@ -622,7 +660,14 @@ pub fn recognize_formula(bgra: &[u8], width: u32, height: u32, preferred_mode: &
     online_res
 }
 
-fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &AppConfig, start: Instant) -> FormulaOcrResult {
+fn recognize_online(
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    token: &str,
+    cfg: &AppConfig,
+    start: Instant,
+) -> FormulaOcrResult {
     let mut res = FormulaOcrResult {
         engine_name: "在线云端通道 (高速)".into(),
         ..Default::default()
@@ -636,7 +681,13 @@ fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &App
         }
     };
 
-    let boundary = format!("----ScrshotBoundary{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+    let boundary = format!(
+        "----ScrshotBoundary{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    );
     let mut body = Vec::with_capacity(jpeg.len() + 256);
     body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"formula.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").as_bytes());
     body.extend_from_slice(&jpeg);
@@ -645,9 +696,15 @@ fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &App
     let agent = build_ureq_agent(cfg, 9);
     let resp = agent
         .post("https://server.simpletex.cn/api/latex_ocr")
-        .set("User-Agent", &format!("Scrshot-FormulaOCR/{}", crate::core::config::APP_VERSION))
+        .set(
+            "User-Agent",
+            &format!("Scrshot-FormulaOCR/{}", crate::core::config::APP_VERSION),
+        )
         .set("token", token)
-        .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        )
         .send_bytes(&body);
 
     res.elapsed_ms = start.elapsed().as_millis() as u64;
@@ -656,9 +713,14 @@ fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &App
         Err(ureq::Error::Status(code, r)) => {
             if code == 401 || code == 403 {
                 res.is_auth_error = true;
-                res.error_message = format!("SimpleTeX 授权失败（HTTP {code}）。\n请检查 Token，或使用离线识别插件。");
+                res.error_message = format!(
+                    "SimpleTeX 授权失败（HTTP {code}）。\n请检查 Token，或使用离线识别插件。"
+                );
             } else {
-                res.error_message = format!("云端请求失败 (HTTP {code}): {}", read_http_string_capped(r, 64 * 1024).unwrap_or_default());
+                res.error_message = format!(
+                    "云端请求失败 (HTTP {code}): {}",
+                    read_http_string_capped(r, 64 * 1024).unwrap_or_default()
+                );
             }
             return res;
         }
@@ -674,7 +736,11 @@ fn recognize_online(bgra: &[u8], width: u32, height: u32, token: &str, cfg: &App
     };
     let status = val.get("status").and_then(|v| v.as_bool()).unwrap_or(false);
     if !status && val.get("error").is_some() {
-        res.error_message = val.get("error").and_then(|v| v.as_str()).unwrap_or("云端公式提取异常").to_string();
+        res.error_message = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("云端公式提取异常")
+            .to_string();
         return res;
     }
     let raw_latex = val
@@ -722,7 +788,11 @@ fn recognize_offline(bgra: &[u8], width: u32, height: u32, start: Instant) -> Fo
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let temp_png = temp_dir().join(format!("scrshot_formula_{}_{}.png", std::process::id(), stamp));
+    let temp_png = temp_dir().join(format!(
+        "scrshot_formula_{}_{}.png",
+        std::process::id(),
+        stamp
+    ));
     let _temp_guard = TempFileGuard::from_path(temp_png.clone());
 
     // Downscale oversized formulas before passing to plugin
@@ -730,7 +800,13 @@ fn recognize_offline(bgra: &[u8], width: u32, height: u32, start: Instant) -> Fo
         let ratio = (1600.0 / width as f64).min(800.0 / height as f64);
         let nw = (width as f64 * ratio).round().max(1.0) as usize;
         let nh = (height as f64 * ratio).round().max(1.0) as usize;
-        let resized = super::scroll_stitcher::resize_bgra_bilinear(bgra, width as usize, height as usize, nw, nh);
+        let resized = super::scroll_stitcher::resize_bgra_bilinear(
+            bgra,
+            width as usize,
+            height as usize,
+            nw,
+            nh,
+        );
         if resized.is_empty() {
             res.error_message = "公式图像缩放失败。".into();
             res.elapsed_ms = start.elapsed().as_millis() as u64;
@@ -758,7 +834,12 @@ fn recognize_offline(bgra: &[u8], width: u32, height: u32, start: Instant) -> Fo
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
-    let output = match run_command_with_timeout(&mut cmd, Duration::from_secs(6), 4 * 1024 * 1024, 512 * 1024) {
+    let output = match run_command_with_timeout(
+        &mut cmd,
+        Duration::from_secs(6),
+        4 * 1024 * 1024,
+        512 * 1024,
+    ) {
         Ok(o) => o,
         Err((true, _)) => {
             res.error_message = "选区内未检测到有效的数学公式 (识别超时)。".into();
@@ -809,7 +890,13 @@ pub fn render_formula_png(latex: &str, cfg: &AppConfig) -> Result<Vec<u8>, Strin
     let agent = build_ureq_agent(cfg, 6);
     let resp = agent
         .get(&url)
-        .set("User-Agent", &format!("Scrshot-FormulaRenderer/{}", crate::core::config::APP_VERSION))
+        .set(
+            "User-Agent",
+            &format!(
+                "Scrshot-FormulaRenderer/{}",
+                crate::core::config::APP_VERSION
+            ),
+        )
         .call()
         .map_err(|e| format!("渲染请求失败: {e}"))?;
     let mut data = Vec::new();
@@ -878,7 +965,15 @@ mod tests {
         let res = run_command_with_timeout(&mut cmd, Duration::from_secs(10), 200_000, 150_000);
         let out = res.expect("command should not deadlock on >64KB stdout/stderr");
         assert!(out.success);
-        assert!(out.stdout.len() >= 131_072, "stdout len={}", out.stdout.len());
-        assert!(out.stderr.len() >= 98_304, "stderr len={}", out.stderr.len());
+        assert!(
+            out.stdout.len() >= 131_072,
+            "stdout len={}",
+            out.stdout.len()
+        );
+        assert!(
+            out.stderr.len() >= 98_304,
+            "stderr len={}",
+            out.stderr.len()
+        );
     }
 }

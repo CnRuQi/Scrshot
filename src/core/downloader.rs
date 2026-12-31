@@ -128,7 +128,9 @@ impl ChangeReason {
 
 pub(crate) fn format_network_error(raw: &str) -> String {
     let low = raw.to_ascii_lowercase();
-    if low.contains("close_notify") || low.contains("unexpected eof") || low.contains("unexpected-eof")
+    if low.contains("close_notify")
+        || low.contains("unexpected eof")
+        || low.contains("unexpected-eof")
     {
         "连接被远端意外关闭 (TLS 中断)".into()
     } else if low.contains("timed out") || low.contains("timeout") {
@@ -190,7 +192,8 @@ pub(crate) fn plan_chunks(
     if total_size == 0 {
         return chunks;
     }
-    let eff_threads = (threads as u64).clamp(MIN_DOWNLOAD_THREADS as u64, MAX_DOWNLOAD_THREADS as u64);
+    let eff_threads =
+        (threads as u64).clamp(MIN_DOWNLOAD_THREADS as u64, MAX_DOWNLOAD_THREADS as u64);
     let min_c = min_chunk.max(1);
     let max_c = max_chunk.max(min_c);
 
@@ -397,7 +400,10 @@ impl NetworkMonitor {
                 unsafe {
                     let _ = Box::from_raw(route_ctx);
                 }
-                crate::log_warn!("[Downloader] NotifyRouteChange2 注册失败: {}", route_status.0);
+                crate::log_warn!(
+                    "[Downloader] NotifyRouteChange2 注册失败: {}",
+                    route_status.0
+                );
             }
         }
         #[cfg(not(windows))]
@@ -544,8 +550,12 @@ impl SharedTarget {
             return Ok(cur);
         }
 
-        let agent =
-            build_download_ureq_agent(cfg, self.connect_timeout_secs, self.read_timeout_secs);
+        let agent = build_download_ureq_agent(
+            cfg,
+            self.connect_timeout_secs,
+            self.read_timeout_secs,
+            self.origin_url.starts_with("https://"),
+        );
         let resp = agent
             .get(&self.origin_url)
             .set("User-Agent", &self.user_agent)
@@ -619,10 +629,7 @@ enum ProbeResult {
     },
 }
 
-fn probe_target(
-    agent: &ureq::Agent,
-    opts: &DownloadOptions,
-) -> Result<ProbeResult, DownloadError> {
+fn probe_target(agent: &ureq::Agent, opts: &DownloadOptions) -> Result<ProbeResult, DownloadError> {
     let resp = agent
         .get(&opts.url)
         .set("User-Agent", &opts.user_agent)
@@ -746,8 +753,12 @@ where
             let resp = if let Some(r) = pending_resp.take() {
                 r
             } else {
-                let agent =
-                    build_download_ureq_agent(cfg, opts.connect_timeout_secs, opts.read_timeout_secs);
+                let agent = build_download_ureq_agent(
+                    cfg,
+                    opts.connect_timeout_secs,
+                    opts.read_timeout_secs,
+                    opts.url.starts_with("https://"),
+                );
                 match agent
                     .get(&opts.url)
                     .set("User-Agent", &opts.user_agent)
@@ -792,7 +803,8 @@ where
                             let reason = monitor.last_reason();
                             seen_event_gen = monitor.event_gen();
                             monitor.debounce_after_change(reason, &cancel);
-                            if seen_event_gen > last_reset_event_gen && net_resets < MAX_NET_RESETS {
+                            if seen_event_gen > last_reset_event_gen && net_resets < MAX_NET_RESETS
+                            {
                                 net_resets += 1;
                                 last_reset_event_gen = seen_event_gen;
                                 consecutive_failures = 0;
@@ -1034,6 +1046,7 @@ fn run_range_worker(state: Arc<WorkerState>) {
         &state.cfg,
         state.opts.connect_timeout_secs,
         state.opts.read_timeout_secs,
+        state.opts.url.starts_with("https://"),
     );
     let mut agent_event_gen = state.monitor.event_gen();
     let mut agent_proxy_gen = state.monitor.proxy_gen();
@@ -1069,6 +1082,7 @@ fn run_range_worker(state: Arc<WorkerState>) {
                     &state.cfg,
                     state.opts.connect_timeout_secs,
                     state.opts.read_timeout_secs,
+                    state.opts.url.starts_with("https://"),
                 );
                 agent_event_gen = cur_event_gen;
                 agent_proxy_gen = cur_proxy_gen;
@@ -1092,7 +1106,8 @@ fn run_range_worker(state: Arc<WorkerState>) {
                         if state.abort.load(Ordering::Acquire) {
                             return;
                         }
-                        if let Err(err) = state.target.refresh_if_stale(&state.cfg, snap.refresh_gen)
+                        if let Err(err) =
+                            state.target.refresh_if_stale(&state.cfg, snap.refresh_gen)
                         {
                             if state.abort.load(Ordering::Acquire) {
                                 return;
@@ -1160,9 +1175,11 @@ fn run_range_worker(state: Arc<WorkerState>) {
             };
 
             let status = resp.status();
-            let valid_status = status == 206 || (status == 200 && next_offset == 0 && chunk.end + 1 == snap.total_size);
+            let valid_status = status == 206
+                || (status == 200 && next_offset == 0 && chunk.end + 1 == snap.total_size);
             if !valid_status {
-                let err = DownloadError::Network(format!("服务端返回了非预期状态码: HTTP {status}"));
+                let err =
+                    DownloadError::Network(format!("服务端返回了非预期状态码: HTTP {status}"));
                 if !state.opts.auto_reconnect {
                     state.record_error(err);
                     return;
@@ -1238,9 +1255,7 @@ fn run_range_worker(state: Arc<WorkerState>) {
                         }
                         let take = n.min(remaining);
                         if let Err(e) = file.write_all(&buf[..take]) {
-                            state.record_error(DownloadError::Io(format!(
-                                "写入临时文件失败: {e}"
-                            )));
+                            state.record_error(DownloadError::Io(format!("写入临时文件失败: {e}")));
                             return;
                         }
                         next_offset = next_offset.saturating_add(take as u64);
@@ -1346,6 +1361,7 @@ fn wait_retry(
         &state.cfg,
         state.opts.connect_timeout_secs,
         state.opts.read_timeout_secs,
+        state.opts.url.starts_with("https://"),
     );
     *agent_event_gen = new_event_gen;
     *agent_proxy_gen = new_proxy_gen;
@@ -1425,6 +1441,7 @@ where
                 &cfg_probe,
                 opts_probe.connect_timeout_secs,
                 opts_probe.read_timeout_secs,
+                opts_probe.url.starts_with("https://"),
             );
             let _ = tx.send(probe_target(&agent, &opts_probe));
         });
@@ -1778,7 +1795,10 @@ mod tests {
 
     #[test]
     fn test_parse_content_range() {
-        assert_eq!(parse_content_range("bytes 0-0/12345"), Some((0, 0, Some(12345))));
+        assert_eq!(
+            parse_content_range("bytes 0-0/12345"),
+            Some((0, 0, Some(12345)))
+        );
         assert_eq!(
             parse_content_range("BYTES   100-199/500"),
             Some((100, 199, Some(500)))
@@ -1794,7 +1814,13 @@ mod tests {
     fn test_plan_chunks() {
         let single = plan_chunks(1024 * 1024, 1, 512 * 1024, 4 * 1024 * 1024);
         assert_eq!(single.len(), 1);
-        assert_eq!(single[0], ChunkRange { start: 0, end: 1024 * 1024 - 1 });
+        assert_eq!(
+            single[0],
+            ChunkRange {
+                start: 0,
+                end: 1024 * 1024 - 1
+            }
+        );
 
         let small = plan_chunks(600 * 1024, 4, 512 * 1024, 4 * 1024 * 1024);
         assert_eq!(small.len(), 1);
@@ -1854,7 +1880,12 @@ mod tests {
             max_chunk_size: 64 * 1024,
             ..DownloadOptions::default()
         };
-        let got = download_file(&opts, &direct_cfg(), Arc::new(AtomicBool::new(false)), |_| {});
+        let got = download_file(
+            &opts,
+            &direct_cfg(),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        );
         stop.store(true, Ordering::Relaxed);
         let _ = handle.join();
 
@@ -1966,7 +1997,12 @@ mod tests {
             min_chunk_size: 32 * 1024,
             ..DownloadOptions::default()
         };
-        let got = download_file(&opts, &direct_cfg(), Arc::new(AtomicBool::new(false)), |_| {});
+        let got = download_file(
+            &opts,
+            &direct_cfg(),
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        );
         stop.store(true, Ordering::Relaxed);
         let _ = handle.join();
 
@@ -2065,7 +2101,10 @@ mod tests {
 
         assert_eq!(got, Ok(payload.len() as u64));
         assert!(origin_hits.load(Ordering::Relaxed) >= 2);
-        assert!(elapsed < Duration::from_secs(2), "took too long: {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "took too long: {elapsed:?}"
+        );
         assert_eq!(fs::read(&dest).unwrap(), *payload);
         let _ = fs::remove_file(&dest);
     }

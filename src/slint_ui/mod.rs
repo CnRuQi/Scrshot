@@ -58,8 +58,10 @@ pub fn compute_centered_adaptive_rect(
     let min_h = min_outer.1.max(1).min(max_h);
     let w = desired_outer.0.clamp(min_w, max_w);
     let h = desired_outer.1.clamp(min_h, max_h);
-    let x = (work_left + (work_w - w) / 2).clamp(work_left, work_right.saturating_sub(w).max(work_left));
-    let y = (work_top + (work_h - h) / 2).clamp(work_top, work_bottom.saturating_sub(h).max(work_top));
+    let x = (work_left + (work_w - w) / 2)
+        .clamp(work_left, work_right.saturating_sub(w).max(work_left));
+    let y =
+        (work_top + (work_h - h) / 2).clamp(work_top, work_bottom.saturating_sub(h).max(work_top));
     (x, y, w, h)
 }
 
@@ -68,8 +70,7 @@ fn try_fit_and_center_window<T: ComponentHandle>(win: &T) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO,
-        MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClientRect, GetCursorPos, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -120,11 +121,8 @@ fn try_fit_and_center_window<T: ComponentHandle>(win: &T) -> bool {
             mi.rcWork.right,
             mi.rcWork.bottom,
         );
-        let (x, y, w, h) = compute_centered_adaptive_rect(
-            work,
-            (cur_w, cur_h),
-            (frame_w + 1, frame_h + 1),
-        );
+        let (x, y, w, h) =
+            compute_centered_adaptive_rect(work, (cur_w, cur_h), (frame_w + 1, frame_h + 1));
 
         if w != cur_w || h != cur_h {
             win.window().set_size(slint::PhysicalSize::new(
@@ -269,11 +267,15 @@ fn copy_handler<T: ComponentHandle + 'static>(
         set_label(&w, if copied { "已复制" } else { "复制失败" }.into());
         let reset = weak.clone();
         let label = label.clone();
-        timer.start(slint::TimerMode::SingleShot, Duration::from_millis(1400), move || {
-            if let Some(w) = reset.upgrade() {
-                set_label(&w, label.clone());
-            }
-        });
+        timer.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(1400),
+            move || {
+                if let Some(w) = reset.upgrade() {
+                    set_label(&w, label.clone());
+                }
+            },
+        );
     }
 }
 
@@ -363,7 +365,8 @@ mod tests {
 
     #[test]
     fn test_compute_centered_adaptive_rect_2560x1440() {
-        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 2560, 1440), (860, 760), (660, 500));
+        let (x, y, w, h) =
+            compute_centered_adaptive_rect((0, 0, 2560, 1440), (860, 760), (660, 500));
         assert_eq!((w, h), (860, 760));
         assert_eq!((x, y), (850, 340));
     }
@@ -371,24 +374,28 @@ mod tests {
     #[test]
     fn test_compute_centered_adaptive_rect_1080p_150pct_logical() {
         // 1920x1080@150% minus taskbar gives ~1280x680 logical work area; 92% cap is 1177x625.
-        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 1280, 680), (860, 760), (660, 500));
+        let (x, y, w, h) =
+            compute_centered_adaptive_rect((0, 0, 1280, 680), (860, 760), (660, 500));
         assert_eq!((w, h), (860, 625));
         assert_eq!((x, y), (210, 27));
         assert!(x >= 0 && x + w <= 1280);
         assert!(y >= 0 && y + h <= 680);
 
-        let (ox, oy, ow, oh) = compute_centered_adaptive_rect((0, 0, 1280, 680), (1240, 700), (720, 480));
+        let (ox, oy, ow, oh) =
+            compute_centered_adaptive_rect((0, 0, 1280, 680), (1240, 700), (720, 480));
         assert_eq!((ow, oh), (1177, 625));
         assert_eq!((ox, oy), (51, 27));
     }
 
     #[test]
     fn test_compute_centered_adaptive_rect_1366x768() {
-        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 1366, 768), (1040, 680), (720, 480));
+        let (x, y, w, h) =
+            compute_centered_adaptive_rect((0, 0, 1366, 768), (1040, 680), (720, 480));
         assert_eq!((w, h), (1040, 680));
         assert_eq!((x, y), (163, 44));
 
-        let (sx, sy, sw, sh) = compute_centered_adaptive_rect((0, 0, 1366, 768), (860, 760), (660, 500));
+        let (sx, sy, sw, sh) =
+            compute_centered_adaptive_rect((0, 0, 1366, 768), (860, 760), (660, 500));
         assert_eq!((sw, sh), (860, 706));
         assert_eq!((sx, sy), (253, 31));
     }
@@ -411,7 +418,8 @@ mod tests {
         assert_eq!((x, y), (20, 16));
 
         // Desired smaller than min_outer gets raised to min_outer.
-        let (x2, y2, w2, h2) = compute_centered_adaptive_rect((0, 0, 1280, 680), (400, 300), (660, 500));
+        let (x2, y2, w2, h2) =
+            compute_centered_adaptive_rect((0, 0, 1280, 680), (400, 300), (660, 500));
         assert_eq!((w2, h2), (660, 500));
         assert_eq!((x2, y2), (310, 90));
     }

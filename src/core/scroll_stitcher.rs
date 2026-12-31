@@ -52,7 +52,13 @@ impl ScrollStitcher {
         (self.stitched, self.width, self.height)
     }
 
-    fn eval_offset_mse(prev: &[u8], curr: &[u8], d: usize, p: (usize, usize, usize, usize, usize), best_mse: f64) -> f64 {
+    fn eval_offset_mse(
+        prev: &[u8],
+        curr: &[u8],
+        d: usize,
+        p: (usize, usize, usize, usize, usize),
+        best_mse: f64,
+    ) -> f64 {
         let (w, h, side_margin, row_step, col_step) = p;
         let overlap_h = h - d;
         let est_rows = overlap_h.div_ceil(row_step);
@@ -89,7 +95,12 @@ impl ScrollStitcher {
         }
     }
 
-    fn compute_vertical_offset(prev: &[u8], curr: &[u8], w: usize, h: usize) -> Option<(usize, f64)> {
+    fn compute_vertical_offset(
+        prev: &[u8],
+        curr: &[u8],
+        w: usize,
+        h: usize,
+    ) -> Option<(usize, f64)> {
         if w < 40 || h < 60 {
             return None;
         }
@@ -197,18 +208,25 @@ impl ScrollStitcher {
             return None;
         }
         if fw != self.last_w || fh != self.last_h {
-            frame_bgra = resize_bgra_bilinear(&frame_bgra[..in_need], fw, fh, self.last_w, self.last_h);
+            frame_bgra =
+                resize_bgra_bilinear(&frame_bgra[..in_need], fw, fh, self.last_w, self.last_h);
             if frame_bgra.is_empty() {
                 return None;
             }
         }
 
-        let (delta_y, _err) = Self::compute_vertical_offset(&self.last_frame, &frame_bgra, self.last_w, self.last_h)?;
+        let (delta_y, _err) =
+            Self::compute_vertical_offset(&self.last_frame, &frame_bgra, self.last_w, self.last_h)?;
         if delta_y == 0 || delta_y > self.last_h {
             return None;
         }
         let new_h = self.height.checked_add(delta_y)?;
-        if new_h > MAX_STITCH_HEIGHT || self.width.checked_mul(new_h).is_none_or(|p| p > MAX_STITCH_PIXELS) {
+        if new_h > MAX_STITCH_HEIGHT
+            || self
+                .width
+                .checked_mul(new_h)
+                .is_none_or(|p| p > MAX_STITCH_PIXELS)
+        {
             return None;
         }
         let stride = self.width.checked_mul(4)?;
@@ -220,7 +238,8 @@ impl ScrollStitcher {
             return None;
         }
         self.stitched.try_reserve(add_bytes).ok()?;
-        self.stitched.extend_from_slice(&frame_bgra[start_off..end_off]);
+        self.stitched
+            .extend_from_slice(&frame_bgra[start_off..end_off]);
         self.height = new_h;
         self.last_frame = frame_bgra;
         self.frame_count += 1;

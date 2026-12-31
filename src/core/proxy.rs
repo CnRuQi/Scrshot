@@ -34,11 +34,11 @@ pub fn parse_proxy_string(input: &str) -> Option<(String, u16, ProxyProtocol)> {
 
 #[cfg(windows)]
 fn detect_system_proxy_url() -> Option<String> {
+    use windows::Win32::Foundation::GlobalFree;
+    use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::Networking::WinHttp::{
         WinHttpGetIEProxyConfigForCurrentUser, WINHTTP_CURRENT_USER_IE_PROXY_CONFIG,
     };
-    use windows::Win32::Foundation::GlobalFree;
-    use windows::Win32::Foundation::HGLOBAL;
 
     let mut cfg = WINHTTP_CURRENT_USER_IE_PROXY_CONFIG::default();
     let ok = unsafe { WinHttpGetIEProxyConfigForCurrentUser(&mut cfg) };
@@ -101,7 +101,14 @@ fn detect_system_proxy_url() -> Option<String> {
 }
 
 fn env_proxy_fallback() -> Option<String> {
-    for key in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+    for key in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
         if let Ok(v) = std::env::var(key) {
             let t = v.trim();
             if !t.is_empty() {
@@ -178,13 +185,20 @@ pub fn current_effective_proxy_url(cfg: &AppConfig) -> Option<String> {
 }
 
 pub fn build_ureq_agent(cfg: &AppConfig, timeout_secs: u64) -> ureq::Agent {
-    build_ureq_agent_for(cfg.proxy_type, cfg.proxy_protocol, &cfg.proxy_host, cfg.proxy_port, timeout_secs)
+    build_ureq_agent_for(
+        cfg.proxy_type,
+        cfg.proxy_protocol,
+        &cfg.proxy_host,
+        cfg.proxy_port,
+        timeout_secs,
+    )
 }
 
 pub fn build_download_ureq_agent(
     cfg: &AppConfig,
     connect_timeout_secs: u64,
     read_timeout_secs: u64,
+    https_only: bool,
 ) -> ureq::Agent {
     let connect = connect_timeout_secs.max(1);
     let read = read_timeout_secs.max(1);
@@ -194,7 +208,8 @@ pub fn build_download_ureq_agent(
         .timeout_write(Duration::from_secs(read))
         .redirects(10)
         .max_idle_connections(4)
-        .max_idle_connections_per_host(2);
+        .max_idle_connections_per_host(2)
+        .https_only(https_only);
 
     if let Some(url) = current_effective_proxy_url(cfg) {
         if let Ok(p) = ureq::Proxy::new(&url) {
@@ -273,6 +288,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_https_only_download_agent_blocks_http_redirect_downgrade() {
+        // Bind a loopback HTTP listener and verify that with https_only=true ureq refuses
+        // to even connect over cleartext HTTP (and therefore refuses HTTPS -> HTTP redirects).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cfg = AppConfig::default();
+        let secure_agent = build_download_ureq_agent(&cfg, 2, 2, true);
+        let res = secure_agent
+            .get(&format!("http://{addr}/update.zip"))
+            .call();
+        assert!(res.is_err());
+        assert!(
+            listener.accept().is_err(),
+            "https_only agent must not open HTTP connection"
+        );
+
+        // Default (non-HTTPS origin) agent is allowed for loopback test servers.
+        let plain_agent = build_download_ureq_agent(&cfg, 2, 2, false);
+        assert!(
+            plain_agent.get(&format!("http://{addr}/")).call().is_ok() || listener.accept().is_ok()
+        );
+    }
+
+    #[test]
     fn test_parse_proxy_string() {
         assert_eq!(
             parse_proxy_string("http://127.0.0.1:7890/"),
@@ -283,11 +323,29 @@ mod tests {
             Some(("127.0.0.1".into(), 10808, ProxyProtocol::Socks5))
         );
         assert_eq!(parse_proxy_string("invalid"), None);
-        assert_eq!(normalize_proxy_url("HTTPS://127.0.0.1:7890"), "http://127.0.0.1:7890");
-        assert_eq!(normalize_proxy_url("HTTP://127.0.0.1:7890"), "http://127.0.0.1:7890");
-        assert_eq!(normalize_proxy_url("socks5h://127.0.0.1:1080"), "socks5://127.0.0.1:1080");
-        assert_eq!(normalize_proxy_url("socks://127.0.0.1:1080"), "socks://127.0.0.1:1080");
-        assert!(resolve_proxy_url(ProxyType::Custom, ProxyProtocol::Http, "http://127.0.0.1", 7890).is_err());
+        assert_eq!(
+            normalize_proxy_url("HTTPS://127.0.0.1:7890"),
+            "http://127.0.0.1:7890"
+        );
+        assert_eq!(
+            normalize_proxy_url("HTTP://127.0.0.1:7890"),
+            "http://127.0.0.1:7890"
+        );
+        assert_eq!(
+            normalize_proxy_url("socks5h://127.0.0.1:1080"),
+            "socks5://127.0.0.1:1080"
+        );
+        assert_eq!(
+            normalize_proxy_url("socks://127.0.0.1:1080"),
+            "socks://127.0.0.1:1080"
+        );
+        assert!(resolve_proxy_url(
+            ProxyType::Custom,
+            ProxyProtocol::Http,
+            "http://127.0.0.1",
+            7890
+        )
+        .is_err());
         assert_eq!(
             resolve_proxy_url(ProxyType::Custom, ProxyProtocol::Http, "127.0.0.1", 7890),
             Ok(Some("http://127.0.0.1:7890".into()))

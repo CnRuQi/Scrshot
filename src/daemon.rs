@@ -95,7 +95,8 @@ struct DaemonState {
 }
 
 static UPDATE_CHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
-static PENDING_UPDATE_RESULT: Mutex<Option<(bool, Result<CheckOutcome, String>)>> = Mutex::new(None);
+static PENDING_UPDATE_RESULT: Mutex<Option<(bool, Result<CheckOutcome, String>)>> =
+    Mutex::new(None);
 static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 static DEFERRED_CONFIG_RELOAD: AtomicBool = AtomicBool::new(false);
 thread_local! {
@@ -127,7 +128,8 @@ fn register_hotkeys(hwnd: windows::Win32::Foundation::HWND, cfg: &AppConfig) -> 
                 failed.push(trimmed.to_string());
                 return;
             };
-            if RegisterHotKey(Some(hwnd), id, HOT_KEY_MODIFIERS(combo.modifiers), combo.vk).is_err() {
+            if RegisterHotKey(Some(hwnd), id, HOT_KEY_MODIFIERS(combo.modifiers), combo.vk).is_err()
+            {
                 crate::log_warn!("[HotkeyManager] RegisterHotKey 失败: {trimmed}");
                 failed.push(trimmed.to_string());
             } else {
@@ -241,11 +243,18 @@ fn spawn_update_check(hwnd_raw: isize, cfg: AppConfig, silent: bool) {
     std::thread::spawn(move || {
         let _guard = InFlightGuard;
         let outcome = check_for_updates(&cfg);
-        *PENDING_UPDATE_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some((silent, outcome));
+        *PENDING_UPDATE_RESULT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((silent, outcome));
         unsafe {
             use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
             use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-            let _ = PostMessageW(Some(HWND(hwnd_raw as _)), WM_UPDATE_RESULT, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as _)),
+                WM_UPDATE_RESULT,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
     });
 }
@@ -281,7 +290,11 @@ fn do_clipboard_pin(instance_name: &str) {
         DAEMON.with(|c| {
             if let Ok(guard) = c.try_borrow() {
                 if let Some(st) = guard.as_ref() {
-                    st.tray.show_balloon("贴图提示", "剪贴板中未检测到有效图像数据，请先截图或复制图片。", false);
+                    st.tray.show_balloon(
+                        "贴图提示",
+                        "剪贴板中未检测到有效图像数据，请先截图或复制图片。",
+                        false,
+                    );
                 }
             }
         });
@@ -294,7 +307,10 @@ fn do_fullscreen_capture() {
     if snap.is_valid() {
         let _ = set_clipboard_bgra(&snap.bgra, snap.width, snap.height);
         crate::log_debug!("[Scrshot] 一键全屏截图完成: {}x{}", snap.width, snap.height);
-        show_save_toast("已复制全屏截图", &format!("{} × {} px", snap.width, snap.height));
+        show_save_toast(
+            "已复制全屏截图",
+            &format!("{} × {} px", snap.width, snap.height),
+        );
         drop(snap);
         trim_working_set();
     }
@@ -347,7 +363,9 @@ fn handle_command(cmd: usize) {
                     .and_then(|g| g.as_ref().map(|s| s.instance_name.clone()))
             });
             if let Some(name) = inst {
-                start_snipping(Arc::new(DaemonCallbacks { instance_name: name }));
+                start_snipping(Arc::new(DaemonCallbacks {
+                    instance_name: name,
+                }));
             }
         }
         CMD_FULLSCREEN => do_fullscreen_capture(),
@@ -390,11 +408,7 @@ fn handle_command(cmd: usize) {
             }
         }),
         CMD_QUIT => {
-            let hw = DAEMON.with(|c| {
-                c.try_borrow()
-                    .ok()
-                    .and_then(|g| g.as_ref().map(|s| s.hwnd))
-            });
+            let hw = DAEMON.with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.hwnd)));
             if let Some(raw) = hw {
                 let hwnd = windows::Win32::Foundation::HWND(raw as _);
                 shutdown_daemon(hwnd);
@@ -419,9 +433,9 @@ unsafe extern "system" fn daemon_wnd_proc(
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DefWindowProcW, DestroyWindow, EndMenu, KillTimer, PostMessageW, PostQuitMessage,
-        WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-        WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER,
+        DefWindowProcW, DestroyWindow, EndMenu, KillTimer, PostMessageW, PostQuitMessage, WM_CLOSE,
+        WM_DESTROY, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUERYENDSESSION,
+        WM_RBUTTONUP, WM_TIMER,
     };
 
     match msg {
@@ -431,11 +445,14 @@ unsafe extern "system" fn daemon_wnd_proc(
                 WM_RBUTTONUP => {
                     // Clone cfg and drop DAEMON borrow BEFORE TrackPopupMenu runs a nested loop.
                     let cfg_opt = DAEMON.with(|c| {
-                        c.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.cfg.clone()))
+                        c.try_borrow()
+                            .ok()
+                            .and_then(|g| g.as_ref().map(|s| s.cfg.clone()))
                     });
                     let selected = cfg_opt.and_then(|cfg| show_tray_context_menu(hwnd, &cfg));
                     if DEFERRED_CONFIG_RELOAD.swap(false, Ordering::AcqRel) {
-                        let _ = PostMessageW(Some(hwnd), WM_IPC_CONFIG_CHANGED, WPARAM(0), LPARAM(0));
+                        let _ =
+                            PostMessageW(Some(hwnd), WM_IPC_CONFIG_CHANGED, WPARAM(0), LPARAM(0));
                     }
                     if PENDING_UPDATE_RESULT
                         .lock()
@@ -499,7 +516,7 @@ unsafe extern "system" fn daemon_wnd_proc(
                             if let Ok(mut guard) = c.try_borrow_mut() {
                                 if let Some(st) = guard.as_mut() {
                                     reap_exited_singletons(st);
-                                    st.pending_update = Some(info);
+                                    st.pending_update = Some(*info);
                                     st.tray.set_update_badge(Some(&ver), &st.cfg);
                                     if !silent {
                                         open_update_dialog(st);
@@ -672,7 +689,10 @@ pub fn run_daemon(instance_name: String, has_silent_arg: bool) -> i32 {
     }
 
     // Single-instance mutex
-    let mutex_w: Vec<u16> = instance_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mutex_w: Vec<u16> = instance_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let hmutex = unsafe { CreateMutexW(None, true, PCWSTR(mutex_w.as_ptr())) };
     let _mutex_guard = if let Ok(hm) = hmutex {
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
@@ -683,7 +703,12 @@ pub fn run_daemon(instance_name: String, has_silent_arg: bool) -> i32 {
                 let msg: Vec<u16> = "Scrshot 已经在后台运行中！\n可在任务栏右下角托盘图标中操作，或使用预设快捷键截屏。\0".encode_utf16().collect();
                 let title: Vec<u16> = "Scrshot\0".encode_utf16().collect();
                 unsafe {
-                    let _ = MessageBoxW(None, PCWSTR(msg.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+                    let _ = MessageBoxW(
+                        None,
+                        PCWSTR(msg.as_ptr()),
+                        PCWSTR(title.as_ptr()),
+                        MB_OK | MB_ICONINFORMATION | MB_TOPMOST,
+                    );
                 }
             }
             return 0;
@@ -718,7 +743,11 @@ pub fn run_daemon(instance_name: String, has_silent_arg: bool) -> i32 {
     let silent_start = has_silent_arg || is_silent_start_enabled();
     crate::log_debug!(
         "[Scrshot] 启动模式: {}",
-        if silent_start { "静默启动" } else { "常规启动" }
+        if silent_start {
+            "静默启动"
+        } else {
+            "常规启动"
+        }
     );
 
     let cfg = AppConfig::load();

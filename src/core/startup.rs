@@ -138,10 +138,19 @@ fn write_run_value(cmd: &str) -> Result<(), String> {
     }
     let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
     let byte_slice = unsafe {
-        std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * std::mem::size_of::<u16>())
+        std::slice::from_raw_parts(
+            wide.as_ptr().cast::<u8>(),
+            wide.len() * std::mem::size_of::<u16>(),
+        )
     };
     let set_rc = unsafe {
-        RegSetValueExW(hkey, PCWSTR(value_name.as_ptr()), Some(0), REG_SZ, Some(byte_slice))
+        RegSetValueExW(
+            hkey,
+            PCWSTR(value_name.as_ptr()),
+            Some(0),
+            REG_SZ,
+            Some(byte_slice),
+        )
     };
     unsafe {
         let _ = RegCloseKey(hkey);
