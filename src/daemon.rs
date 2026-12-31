@@ -668,6 +668,7 @@ unsafe extern "system" fn daemon_wnd_proc(
 
 #[cfg(windows)]
 pub fn run_daemon(instance_name: String, has_silent_arg: bool) -> i32 {
+    crate::core::plugin_manager::cleanup_legacy_translation_plugins_once();
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;

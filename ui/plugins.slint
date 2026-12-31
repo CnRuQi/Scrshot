@@ -14,7 +14,7 @@ export struct PluginRow {
 }
 
 export component PluginsPanel inherits VerticalLayout {
-    property <[string]> category-labels: ["全部", "文字识别", "离线翻译", "公式识别"];
+    property <[string]> category-labels: ["全部", "文字识别", "公式识别"];
 
     in property <[PluginRow]> plugins: [];
     in-out property <string> search-text: "";

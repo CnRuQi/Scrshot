@@ -43,6 +43,84 @@ pub struct PluginInfo {
     pub progress_percent: i32,
 }
 
+/// Remove legacy heavy offline translation plugin directories (`translation/`) from prior versions.
+/// Returns (removed_directories, freed_bytes). Only touches directories with recognizable translation markers.
+fn cleanup_legacy_translation_plugins_in_root(root: &Path) -> (usize, u64) {
+    fn dir_size(dir: &Path, depth: usize) -> u64 {
+        if depth > 5 {
+            return 0;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut total = 0u64;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_dir() {
+                    total = total.saturating_add(dir_size(&p, depth + 1));
+                } else if meta.is_file() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+        total
+    }
+
+    fn looks_like_translation_plugin(dir: &Path) -> bool {
+        if dir.join("translator-engine.exe").is_file()
+            || dir.join("llama/llama-server.exe").is_file()
+            || dir.join("llama/llama-completion.exe").is_file()
+            || dir.join("llama-completion.exe").is_file()
+            || (dir.join("_internal").is_dir() && dir.join("models").is_dir())
+        {
+            return true;
+        }
+        if let Ok(cfg) = fs::read_to_string(dir.join("config.json")) {
+            let low = cfg.to_ascii_lowercase();
+            if (low.contains("translat") || low.contains("qwen") || low.contains("argos"))
+                && (low.contains("engine") || low.contains("model"))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for sub in ["translation", "scrshot-plugin-translation-en-zh"] {
+        let dir = root.join(sub);
+        if dir.is_dir() && looks_like_translation_plugin(&dir) {
+            let bytes = dir_size(&dir, 0);
+            if fs::remove_dir_all(&dir).is_ok() {
+                removed += 1;
+                freed = freed.saturating_add(bytes);
+            }
+        }
+    }
+    (removed, freed)
+}
+
+/// Non-blocking once-per-process cleanup of old heavy offline translation models on disk.
+pub fn cleanup_legacy_translation_plugins_once() {
+    static CLEANUP_ONCE: std::sync::Once = std::sync::Once::new();
+    CLEANUP_ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            for root in plugin_search_roots() {
+                let (n, bytes) = cleanup_legacy_translation_plugins_in_root(&root);
+                if n > 0 {
+                    crate::log_info!(
+                        "[Plugin] 已自动清理旧版离线翻译重插件 {} 个目录，释放 {:.1} MiB 磁盘空间",
+                        n,
+                        bytes as f64 / 1_048_576.0
+                    );
+                }
+            }
+        });
+    });
+}
+
 pub fn default_catalog() -> Vec<PluginInfo> {
     let mut list = vec![
         PluginInfo {
@@ -56,21 +134,6 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             sha256: "f8d1d1cdab03303ffde4e40c31502316a031e0c08040ab3f38a40fbe175f5bd0".into(),
             install_subdir: "ocr".into(),
             check_relative_file: "RapidOCR-json.exe".into(),
-            status: PluginStatus::NotInstalled,
-            status_message: "未安装".into(),
-            progress_percent: 0,
-        },
-        PluginInfo {
-            id: "translation-en-zh".into(),
-            name: "离线轻量大模型翻译包（Qwen3-0.6B）".into(),
-            category: "离线翻译".into(),
-            description: "内置 Qwen3-0.6B（Q4_K_M GGUF）与 llama.cpp CPU 推理运行时，体积精简、秒级响应，支持中、英、日、韩、俄、法、德七语互译。专业提示词配合路径/URL/版本号占位保护，自动识别源语言并跳过已是目标语言的文本，0 联网请求。".into(),
-            size_display: "399 MB".into(),
-            size_bytes: 417_925_316,
-            download_url: "https://github.com/CnRuQi/Scrshot/releases/download/plugins/scrshot-plugin-translation-en-zh.zip".into(),
-            sha256: "0ee14ccccc8d7c628f05288d6cb9e06e648ee32aa9ae46b4f6360b38f4d41e6c".into(),
-            install_subdir: "translation".into(),
-            check_relative_file: "llama/llama-server.exe".into(),
             status: PluginStatus::NotInstalled,
             status_message: "未安装".into(),
             progress_percent: 0,
@@ -91,6 +154,7 @@ pub fn default_catalog() -> Vec<PluginInfo> {
             progress_percent: 0,
         },
     ];
+    cleanup_legacy_translation_plugins_once();
     for p in &mut list {
         refresh_single_status(p);
     }
@@ -99,14 +163,6 @@ pub fn default_catalog() -> Vec<PluginInfo> {
 
 fn plugin_exe_targets(id: &str) -> &'static [&'static str] {
     match id {
-        "translation-en-zh" => &[
-            "translator-engine.exe",
-            "offline-translator.exe",
-            "ctranslate2-runner.exe",
-            "marian-cli.exe",
-            "llama-server.exe",
-            "llama-completion.exe",
-        ],
         "rapidocr-engine" => &["RapidOCR-json.exe", "rapidocr.exe"],
         "latex-ocr-engine" => &["rapid_latex_ocr.exe", "latex_ocr.exe", "latex-ocr.exe"],
         _ => &[],
@@ -115,7 +171,6 @@ fn plugin_exe_targets(id: &str) -> &'static [&'static str] {
 
 fn plugin_legacy_dirs(id: &str) -> &'static [&'static str] {
     match id {
-        "translation-en-zh" => &["translation", "scrshot-plugin-translation-en-zh"],
         "rapidocr-engine" => &["ocr", "rapidocr", "scrshot-plugin-rapidocr-engine"],
         "latex-ocr-engine" => &["latex_ocr", "scrshot-plugin-latex-ocr"],
         _ => &[],
@@ -123,15 +178,6 @@ fn plugin_legacy_dirs(id: &str) -> &'static [&'static str] {
 }
 
 fn is_plugin_installed_in_roots(info: &PluginInfo, roots: &[PathBuf]) -> bool {
-    if info.id == "translation-en-zh" {
-        // The catalog now points at the Qwen3-0.6B llama.cpp bundle; legacy Argos-only
-        // installs must show as upgradable instead of falsely appearing up to date.
-        return roots.iter().any(|root| {
-            plugin_legacy_dirs(&info.id)
-                .iter()
-                .any(|sub| crate::core::translation::has_local_llm_plugin(&root.join(sub)))
-        });
-    }
     let targets = plugin_exe_targets(&info.id);
     let is_valid = |p: &Path| p.is_file();
     for root in roots {
@@ -396,30 +442,7 @@ where
     if check.status != PluginStatus::Installed {
         return Err("解压完成但未检测到插件核心文件，请检查压缩包内容".into());
     }
-    cleanup_legacy_plugin_files(&plugin.id, &dest_dir);
     Ok(())
-}
-
-/// Remove superseded runtime files left behind when a newer plugin is extracted over
-/// an older installation (for example Argos CTranslate2 files after upgrading to Qwen).
-fn cleanup_legacy_plugin_files(plugin_id: &str, dest_dir: &Path) {
-    if plugin_id != "translation-en-zh" || !dest_dir.is_dir() {
-        return;
-    }
-    for name in [
-        "translator-engine.exe",
-        "offline-translator.exe",
-        "ctranslate2-runner.exe",
-        "marian-cli.exe",
-    ] {
-        let _ = fs::remove_file(dest_dir.join(name));
-    }
-    for sub in ["_internal", "models/en-zh", "models/zh-en"] {
-        let dir = dest_dir.join(sub);
-        if dir.is_dir() {
-            let _ = fs::remove_dir_all(&dir);
-        }
-    }
 }
 
 pub(crate) fn classify_plugin_zip_name(file_name: &str) -> Option<&'static str> {
@@ -427,8 +450,6 @@ pub(crate) fn classify_plugin_zip_name(file_name: &str) -> Option<&'static str> 
     // Check latex BEFORE ocr
     if fname.contains("latex") {
         Some("latex-ocr-engine")
-    } else if fname.contains("trans") {
-        Some("translation-en-zh")
     } else if fname.contains("ocr") || fname.contains("rapidocr") {
         Some("rapidocr-engine")
     } else {
@@ -452,12 +473,7 @@ fn classify_plugin_zip_contents(zip_path: &Path) -> Option<&'static str> {
             .iter()
             .any(|n| n == suffix || n.ends_with(&format!("/{suffix}")))
     };
-    if has("llama/llama-server.exe")
-        || has("llama/llama-completion.exe")
-        || has("translator-engine.exe")
-    {
-        Some("translation-en-zh")
-    } else if has("rapid_latex_ocr.exe") {
+    if has("rapid_latex_ocr.exe") {
         Some("latex-ocr-engine")
     } else if has("rapidocr-json.exe") || has("rapidocr.exe") {
         Some("rapidocr-engine")
@@ -466,11 +482,42 @@ fn classify_plugin_zip_contents(zip_path: &Path) -> Option<&'static str> {
     }
 }
 
+fn zip_contains_translation_runtime(zip_path: &Path) -> bool {
+    let Ok(f) = File::open(zip_path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(f) else {
+        return false;
+    };
+    for i in 0..archive.len().min(MAX_ZIP_ENTRIES) {
+        if let Ok(entry) = archive.by_index(i) {
+            let n = entry.name().replace('\\', "/").to_ascii_lowercase();
+            if n.ends_with("translator-engine.exe")
+                || n.ends_with("llama-server.exe")
+                || n.ends_with("llama-completion.exe")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn install_from_local_zip(zip_path: &Path) -> Result<Option<String>, String> {
     if !zip_path.is_file() {
         return Err("选择的 ZIP 文件不存在".into());
     }
     let fname = zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if fname.to_ascii_lowercase().contains("translation") {
+        return Err(
+            "离线翻译已升级为「在线直连 + 本地缓存」轻量模式，无需安装旧版翻译模型扩展包".into(),
+        );
+    }
+    if fname.to_ascii_lowercase().contains("trans") || zip_contains_translation_runtime(zip_path) {
+        return Err(
+            "离线翻译已升级为「在线直连 + 本地缓存」轻量模式，无需安装旧版翻译模型扩展包".into(),
+        );
+    }
     let target_id =
         classify_plugin_zip_name(fname).or_else(|| classify_plugin_zip_contents(zip_path));
 
@@ -483,7 +530,6 @@ pub fn install_from_local_zip(zip_path: &Path) -> Result<Option<String>, String>
             if info.status != PluginStatus::Installed {
                 return Err("压缩包已解压，但未检测到对应插件核心文件".into());
             }
-            cleanup_legacy_plugin_files(&info.id, &dest);
             return Ok(Some(info.id));
         }
     }
@@ -609,14 +655,13 @@ mod tests {
         if let Ok(f) = File::create(&zpath) {
             let mut zw = zip::ZipWriter::new(f);
             let opts = zip::write::SimpleFileOptions::default();
-            let _ = zw.add_directory("llama/", opts);
-            let _ = zw.start_file("llama/llama-server.exe", opts);
+            let _ = zw.start_file("RapidOCR-json.exe", opts);
             let _ = zw.write_all(b"exe");
             let _ = zw.finish();
             assert_eq!(classify_plugin_zip_name("renamed.zip"), None);
             assert_eq!(
                 classify_plugin_zip_contents(&zpath),
-                Some("translation-en-zh")
+                Some("rapidocr-engine")
             );
         }
         let _ = fs::remove_dir_all(&tmp);
@@ -634,7 +679,7 @@ mod tests {
         );
         assert_eq!(
             classify_plugin_zip_name("scrshot-plugin-translation-en-zh.zip"),
-            Some("translation-en-zh")
+            None
         );
         assert_eq!(
             classify_plugin_zip_name("scrshot-plugin-gif-recorder.zip"),
@@ -653,55 +698,33 @@ mod tests {
     }
 
     #[test]
-    fn test_translation_plugin_requires_real_model_weights() {
-        let tmp = temp_dir().join(format!("scrshot_trans_plug_{}", std::process::id()));
+    fn test_legacy_translation_cleanup_removes_heavy_dirs_only() {
+        let tmp = temp_dir().join(format!("scrshot_trans_cleanup_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
-        let trans_dir = tmp.join("translation");
-        fs::create_dir_all(&trans_dir).unwrap();
-        fs::write(trans_dir.join("translator-engine.exe"), b"stub").unwrap();
+        // Legacy Argos style
+        let d1 = tmp.join("translation");
+        fs::create_dir_all(d1.join("_internal")).unwrap();
+        fs::write(d1.join("translator-engine.exe"), vec![0u8; 4096]).unwrap();
+        fs::write(d1.join("_internal/runtime.dll"), vec![0u8; 4096]).unwrap();
+        // Unrelated OCR plugin must never be removed.
+        let ocr_dir = tmp.join("ocr");
+        fs::create_dir_all(&ocr_dir).unwrap();
+        fs::write(ocr_dir.join("RapidOCR-json.exe"), b"ocr").unwrap();
 
-        let info = default_catalog()
-            .into_iter()
-            .find(|p| p.id == "translation-en-zh")
-            .unwrap();
-        // Legacy Argos layout must no longer be considered an up-to-date catalog install.
-        let model_dir = trans_dir.join("models/en-zh/model");
-        fs::create_dir_all(&model_dir).unwrap();
-        fs::write(model_dir.join("model.bin"), vec![0u8; 1024 * 1024]).unwrap();
-        assert!(!is_plugin_installed_in_roots(
-            &info,
-            std::slice::from_ref(&tmp)
-        ));
-
+        let (removed, freed) = cleanup_legacy_translation_plugins_in_root(&tmp);
+        assert_eq!(removed, 1);
+        assert!(freed >= 8192);
+        assert!(!d1.exists(), "legacy translation directory must be deleted");
+        assert!(
+            ocr_dir.join("RapidOCR-json.exe").is_file(),
+            "OCR plugin must stay intact"
+        );
+        assert_eq!(
+            default_catalog().len(),
+            2,
+            "catalog now contains only OCR and formula plugins"
+        );
         let _ = fs::remove_dir_all(&tmp);
-
-        // New bundled local-LLM layout: llama/llama-server.exe + models/*.gguf
-        let tmp2 = temp_dir().join(format!("scrshot_trans_plug_llama_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp2);
-        let trans2 = tmp2.join("translation");
-        fs::create_dir_all(trans2.join("llama")).unwrap();
-        fs::create_dir_all(trans2.join("models")).unwrap();
-        fs::create_dir_all(trans2.join("_internal")).unwrap();
-        fs::create_dir_all(trans2.join("models/en-zh")).unwrap();
-        fs::write(trans2.join("translator-engine.exe"), b"legacy").unwrap();
-        fs::write(trans2.join("_internal/legacy.dll"), b"legacy").unwrap();
-        fs::write(trans2.join("llama/llama-server.exe"), b"stub").unwrap();
-        assert!(!is_plugin_installed_in_roots(
-            &info,
-            std::slice::from_ref(&tmp2)
-        ));
-        fs::write(trans2.join("models/qwen-test.gguf"), vec![0u8; 1024 * 1024]).unwrap();
-        assert!(is_plugin_installed_in_roots(
-            &info,
-            std::slice::from_ref(&tmp2)
-        ));
-        // Installing over legacy layout cleans up obsolete CTranslate2 files.
-        cleanup_legacy_plugin_files("translation-en-zh", &trans2);
-        assert!(!trans2.join("_internal").exists() && !trans2.join("models/en-zh").exists());
-        assert!(!trans2.join("translator-engine.exe").exists());
-        assert!(trans2.join("llama/llama-server.exe").is_file());
-        assert!(trans2.join("models/qwen-test.gguf").is_file());
-        let _ = fs::remove_dir_all(&tmp2);
     }
 
     #[test]

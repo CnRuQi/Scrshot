@@ -42,13 +42,16 @@ fn set_engine_list(win: &OcrWindow, rapid_ok: bool) {
 
 fn apply_trans_badge(w: &OcrWindow, mode_idx: i32, offline_ready: bool) {
     if mode_idx == 1 {
-        if offline_ready {
-            w.set_trans_badge("本地就绪".into());
-            w.set_trans_badge_ok(true);
-        } else {
-            w.set_trans_badge("未装插件".into());
-            w.set_trans_badge_ok(false);
-        }
+        // Offline tab uses local Ollama when the user runs it; otherwise seamlessly falls back online.
+        w.set_trans_badge(
+            if offline_ready {
+                "Ollama本地"
+            } else {
+                "在线兜底"
+            }
+            .into(),
+        );
+        w.set_trans_badge_ok(true);
     } else {
         w.set_trans_badge("在线直连".into());
         w.set_trans_badge_ok(true);
@@ -196,11 +199,7 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
     let exe_trans_ready = is_offline_translation_exe_ready();
     let trans_offline_state = Arc::new(AtomicBool::new(exe_trans_ready));
     let user_touched_trans_mode = Arc::new(AtomicBool::new(false));
-    let init_trans_idx = if cfg.translation_preferred_mode == "Offline" && exe_trans_ready {
-        1
-    } else {
-        0
-    };
+    let init_trans_idx = 0; // 在线为主：默认进入在线直连 + 缓存通道
     win.set_trans_mode_index(init_trans_idx);
     apply_trans_badge(&win, init_trans_idx, exe_trans_ready);
 

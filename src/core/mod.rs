@@ -18,5 +18,6 @@ pub mod scroll_stitcher;
 pub mod smart_snapper;
 pub mod startup;
 pub mod theme;
+pub mod trans_cache;
 pub mod translation;
 pub mod updater;
