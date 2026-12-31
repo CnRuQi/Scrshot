@@ -4,7 +4,10 @@ use crate::core::config::{
 use crate::core::downloader::DownloadPhase;
 use crate::core::ipc::{notify_daemon, WM_IPC_QUIT_FOR_UPDATE};
 use crate::core::theme::is_dark_mode;
-use crate::core::updater::{download_update_zip, execute_updater_and_restart, UpdateInfo};
+use crate::core::updater::{
+    check_install_dir_writable, download_and_launch_installer_in_place, download_update_zip,
+    execute_updater_and_restart, UpdateInfo,
+};
 use crate::slint_ui::{
     arg_value, cli_theme_override, open_url_in_browser, run_window, TempFileGuard,
 };
@@ -290,7 +293,37 @@ pub fn run(args: &[String], instance_name: &str, smoke_test: bool) -> i32 {
         let weak = win.as_weak();
         let dz = downloaded_zip.clone();
         let inst = instance_name.to_string();
+        let tag_name = info.tag_name.clone();
         win.on_restart_and_update(move || {
+            if !check_install_dir_writable() {
+                let cfg_now = AppConfig::load();
+                let tag = tag_name.clone();
+                let dir_now = crate::core::paths::exe_dir();
+                if let Some(w) = weak.upgrade() {
+                    w.set_is_downloading(true);
+                    w.set_error_text("".into());
+                    w.set_progress_status(
+                        "正在下载官方安装包并在当前目录覆盖升级（SHA-256 校验）…".into(),
+                    );
+                }
+                let w_weak = weak.clone();
+                std::thread::spawn(move || {
+                    let res = download_and_launch_installer_in_place(&cfg_now, &tag, &dir_now);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(w) = w_weak.upgrade() {
+                            w.set_is_downloading(false);
+                            match res {
+                                Ok(()) => {
+                                    let _ = w.hide();
+                                    let _ = slint::quit_event_loop();
+                                }
+                                Err(err) => w.set_error_text(err.into()),
+                            }
+                        }
+                    });
+                });
+                return;
+            }
             let zip_opt = dz
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())

@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.11-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.12-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.11 安装包 **9.04 MiB**、便携包 **10.65 MiB**，解压目录仅 **23.09 MiB**（单文件 `scrshot.exe`）。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.12 安装包 **9.05 MiB**、便携包 **10.66 MiB**，解压目录仅 **23.12 MiB**（单文件 `scrshot.exe`）。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-以下为 **v2.1.11** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
+以下为 **v2.1.12** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.11-windows-x64.exe`** | 9.04 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.11-windows-x64.zip`** | 10.65 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.12-windows-x64.exe`** | 9.05 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.12-windows-x64.zip`** | 10.66 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -201,7 +201,7 @@ Scrshot/
 ### 6. 网络代理与软件更新
 
 - **全局代理**：在 **「设置 → 网络与更新 → 网络代理」** 支持 **跟随系统代理 / 自定义代理（HTTP、SOCKS5，可粘贴 URL 自动解析）/ 直连**，并提供「测试连接」延迟探针，统一接管插件下载、检查更新与公式云端识别。
-- **自动更新**：在 **「设置 → 网络与更新 → 软件更新」** 内联检查最新版本（优先防缓存重定向解析，规避 GitHub API 匿名限流），后台发现新版本时仅在托盘图标显示小红点与提示文字，绝不弹窗打扰；更新包强制 HTTPS + SHA-256 校验，全程普通用户权限（`asInvoker`，不弹 UAC），安装目录不可写时引导改用免管理员的按用户安装版，并保护 `plugins` / `config` / `logs` 目录。
+- **自动更新**：在 **「设置 → 网络与更新 → 软件更新」** 内联检查最新版本（优先防缓存重定向解析，规避 GitHub API 匿名限流），后台发现新版本时仅在托盘图标显示小红点与提示文字，绝不弹窗打扰；更新包强制 HTTPS + SHA-256 校验，全程普通用户权限（`asInvoker`，不弹 UAC），安装目录受保护时调用官方安装器在原安装目录覆盖升级（绝不自动更改安装位置），并保护 `plugins` / `config` / `logs` 目录。
 
 ---
 
@@ -263,6 +263,12 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.12 (2026-12-31)
+
+- **撤销自动迁移安装目录行为**：更新器严格保持用户当前安装目录不变，绝不自行搬移文件到其他位置，也绝不改写快捷方式或开机自启的安装路径。
+- **受保护安装目录原位升级**：若当前安装目录（如 `D:\Program Files\Scrshot`）普通用户不可直接写入，点击「重启并更新」会自动下载官方安装包并校验 SHA-256，随后调用官方安装程序在**原目录**执行覆盖升级（Windows 写入授权由安装器自身流程处理）。
+- **更新器进程卫生**：原位升级辅助批处理不再携带目录迁移、自启项或快捷方式修改逻辑。
 
 ### v2.1.11 (2026-12-31)
 
