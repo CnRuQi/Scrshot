@@ -44,11 +44,157 @@ pub fn cli_screenshot_path() -> Option<PathBuf> {
     arg_value(&args, "--screenshot").map(PathBuf::from)
 }
 
+pub fn compute_centered_adaptive_rect(
+    work: (i32, i32, i32, i32),
+    desired_outer: (i32, i32),
+    min_outer: (i32, i32),
+) -> (i32, i32, i32, i32) {
+    let (work_left, work_top, work_right, work_bottom) = work;
+    let work_w = work_right.saturating_sub(work_left).max(1);
+    let work_h = work_bottom.saturating_sub(work_top).max(1);
+    let max_w = (((work_w as i64) * 92) / 100).clamp(1, i32::MAX as i64) as i32;
+    let max_h = (((work_h as i64) * 92) / 100).clamp(1, i32::MAX as i64) as i32;
+    let min_w = min_outer.0.max(1).min(max_w);
+    let min_h = min_outer.1.max(1).min(max_h);
+    let w = desired_outer.0.clamp(min_w, max_w);
+    let h = desired_outer.1.clamp(min_h, max_h);
+    let x = (work_left + (work_w - w) / 2).clamp(work_left, work_right.saturating_sub(w).max(work_left));
+    let y = (work_top + (work_h - h) / 2).clamp(work_top, work_bottom.saturating_sub(h).max(work_top));
+    (x, y, w, h)
+}
+
+#[cfg(windows)]
+fn try_fit_and_center_window<T: ComponentHandle>(win: &T) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetCursorPos, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+    };
+
+    let win_handle = win.window().window_handle();
+    let Ok(wh) = win_handle.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::Win32(h) = wh.as_raw() else {
+        return false;
+    };
+    let hwnd = HWND(h.hwnd.get() as _);
+
+    unsafe {
+        let mut cursor = POINT::default();
+        let monitor = if GetCursorPos(&mut cursor).is_ok() {
+            MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            return false;
+        }
+
+        let mut win_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut win_rect).is_err() {
+            return false;
+        }
+        let cur_w = (win_rect.right - win_rect.left).max(1);
+        let cur_h = (win_rect.bottom - win_rect.top).max(1);
+        let mut client_rect = RECT::default();
+        let (frame_w, frame_h) = if GetClientRect(hwnd, &mut client_rect).is_ok() {
+            let cw = (client_rect.right - client_rect.left).max(0);
+            let ch = (client_rect.bottom - client_rect.top).max(0);
+            ((cur_w - cw).max(0), (cur_h - ch).max(0))
+        } else {
+            (0, 0)
+        };
+
+        let work = (
+            mi.rcWork.left,
+            mi.rcWork.top,
+            mi.rcWork.right,
+            mi.rcWork.bottom,
+        );
+        let (x, y, w, h) = compute_centered_adaptive_rect(
+            work,
+            (cur_w, cur_h),
+            (frame_w + 1, frame_h + 1),
+        );
+
+        if w != cur_w || h != cur_h {
+            win.window().set_size(slint::PhysicalSize::new(
+                (w - frame_w).max(1) as u32,
+                (h - frame_h).max(1) as u32,
+            ));
+        }
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    true
+}
+
+#[cfg(windows)]
+pub fn fit_and_center_window<T: ComponentHandle>(win: &T) {
+    let _ = try_fit_and_center_window(win);
+}
+
+#[cfg(not(windows))]
+fn try_fit_and_center_window<T: ComponentHandle>(_win: &T) -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+pub fn fit_and_center_window<T: ComponentHandle>(_win: &T) {}
+
+fn schedule_fit_and_theme<T: ComponentHandle + 'static>(
+    win: &T,
+    dark: bool,
+) -> Option<std::rc::Rc<slint::Timer>> {
+    if try_fit_and_center_window(win) {
+        apply_window_theme(win, dark);
+        return None;
+    }
+    // Slint's winit backend creates the native HWND lazily after the event loop starts.
+    let timer = std::rc::Rc::new(slint::Timer::default());
+    let timer_weak = std::rc::Rc::downgrade(&timer);
+    let win_weak = win.as_weak();
+    let attempts = std::cell::Cell::new(0u8);
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(4),
+        move || {
+            let Some(w) = win_weak.upgrade() else {
+                if let Some(t) = timer_weak.upgrade() {
+                    t.stop();
+                }
+                return;
+            };
+            let settled = try_fit_and_center_window(&w);
+            if settled {
+                apply_window_theme(&w, dark);
+            }
+            let next = attempts.get().saturating_add(1);
+            attempts.set(next);
+            if settled || next >= 100 {
+                if let Some(t) = timer_weak.upgrade() {
+                    t.stop();
+                }
+            }
+        },
+    );
+    Some(timer)
+}
+
 pub fn run_window<T: ComponentHandle + 'static>(win: &T, dark: bool, smoke_test: bool) -> i32 {
     if win.show().is_err() {
         return 1;
     }
     apply_window_theme(win, dark);
+    let _fit_timer = schedule_fit_and_theme(win, dark);
     if let Some(shot_path) = cli_screenshot_path() {
         let weak = win.as_weak();
         let timer = slint::Timer::default();
@@ -213,5 +359,60 @@ mod tests {
         let img = rgba_to_slint_image(&[], 0, 0);
         assert_eq!(img.size().width, 0);
         assert_eq!(img.size().height, 0);
+    }
+
+    #[test]
+    fn test_compute_centered_adaptive_rect_2560x1440() {
+        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 2560, 1440), (860, 760), (660, 500));
+        assert_eq!((w, h), (860, 760));
+        assert_eq!((x, y), (850, 340));
+    }
+
+    #[test]
+    fn test_compute_centered_adaptive_rect_1080p_150pct_logical() {
+        // 1920x1080@150% minus taskbar gives ~1280x680 logical work area; 92% cap is 1177x625.
+        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 1280, 680), (860, 760), (660, 500));
+        assert_eq!((w, h), (860, 625));
+        assert_eq!((x, y), (210, 27));
+        assert!(x >= 0 && x + w <= 1280);
+        assert!(y >= 0 && y + h <= 680);
+
+        let (ox, oy, ow, oh) = compute_centered_adaptive_rect((0, 0, 1280, 680), (1240, 700), (720, 480));
+        assert_eq!((ow, oh), (1177, 625));
+        assert_eq!((ox, oy), (51, 27));
+    }
+
+    #[test]
+    fn test_compute_centered_adaptive_rect_1366x768() {
+        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 1366, 768), (1040, 680), (720, 480));
+        assert_eq!((w, h), (1040, 680));
+        assert_eq!((x, y), (163, 44));
+
+        let (sx, sy, sw, sh) = compute_centered_adaptive_rect((0, 0, 1366, 768), (860, 760), (660, 500));
+        assert_eq!((sw, sh), (860, 706));
+        assert_eq!((sx, sy), (253, 31));
+    }
+
+    #[test]
+    fn test_compute_centered_adaptive_rect_negative_secondary_monitor() {
+        let work = (-1920, 0, 0, 1040);
+        let (x, y, w, h) = compute_centered_adaptive_rect(work, (960, 660), (700, 480));
+        assert_eq!((w, h), (960, 660));
+        assert_eq!((x, y), (-1440, 190));
+        assert!(x >= work.0 && x + w <= work.2);
+        assert!(y >= work.1 && y + h <= work.3);
+    }
+
+    #[test]
+    fn test_compute_centered_adaptive_rect_clamps_min_to_work_cap() {
+        // Tiny screen caps min_outer at 92% of work area.
+        let (x, y, w, h) = compute_centered_adaptive_rect((0, 0, 500, 400), (800, 600), (660, 500));
+        assert_eq!((w, h), (460, 368));
+        assert_eq!((x, y), (20, 16));
+
+        // Desired smaller than min_outer gets raised to min_outer.
+        let (x2, y2, w2, h2) = compute_centered_adaptive_rect((0, 0, 1280, 680), (400, 300), (660, 500));
+        assert_eq!((w2, h2), (660, 500));
+        assert_eq!((x2, y2), (310, 90));
     }
 }

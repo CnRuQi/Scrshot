@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.6-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.7-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.6 安装包 **9.00 MiB**、便携包 **10.59 MiB**，解压目录仅 **22.94 MiB**（单文件 `scrshot.exe`）。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.7 安装包 **9.00 MiB**、便携包 **10.58 MiB**，解压目录仅 **22.94 MiB**（单文件 `scrshot.exe`）。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-以下为 **v2.1.6** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
+以下为 **v2.1.7** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.6-windows-x64.exe`** | 9.00 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.6-windows-x64.zip`** | 10.59 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.7-windows-x64.exe`** | 9.00 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.7-windows-x64.zip`** | 10.58 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -254,7 +254,7 @@ cargo test
 # 静态检查（严格零告警）
 cargo clippy --all-targets -- -D warnings
 
-# 编译 Release 单文件（输出 target/release/scrshot.exe）
+# 编译 Release 单文件（默认输出 target/release/scrshot.exe，遵循 Cargo target-dir 配置）
 cargo build --release
 
 # 准备 dist/scrshot 并编译 Inno Setup 安装包
@@ -264,6 +264,13 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.7 (2026-12-31)
+
+- 设置、OCR 与公式识别窗口启动时按当前显示器工作区（排除任务栏）自适应收敛尺寸并居中，最大不超过工作区的 92%，适配高缩放、1080p/1366×768 及负坐标副屏场景。
+- 放宽窗口最小尺寸（设置 660×500、OCR 720×480、公式 700×480），公式对比区域高度随窗口弹性缩放（152–216px），避免小屏下布局溢出。
+- 完善 Slint 主布局尺寸绑定与原生窗口句柄延迟创建时的尺寸/深色标题栏重试机制，新增 5 个多分辨率居中计算单元测试。
+- 修复打包脚本在自定义 Cargo `target-dir` 下误拷贝仓库内旧版 `target/release/scrshot.exe` 的问题。
 
 ### v2.1.6 (2026-12-29)
 

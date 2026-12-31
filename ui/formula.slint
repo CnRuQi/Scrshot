@@ -6,8 +6,8 @@ export component FormulaWindow inherits Window {
     icon: @image-url("../resources/app_icon_256.png");
     preferred-width: 960px;
     preferred-height: 660px;
-    min-width: 780px;
-    min-height: 540px;
+    min-width: 700px;
+    min-height: 480px;
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
@@ -67,6 +67,10 @@ export component FormulaWindow inherits Window {
         }
 
         VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
             padding: 0px;
             spacing: 0px;
 
@@ -185,7 +189,7 @@ export component FormulaWindow inherits Window {
 
                 // Top comparison
                 HorizontalLayout {
-                    height: 216px;
+                    height: Math.clamp(root.height * 0.33, 152px, 216px);
                     spacing: 12px;
                     VerticalLayout {
                         horizontal-stretch: 1;

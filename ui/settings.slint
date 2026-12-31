@@ -17,8 +17,8 @@ export component SettingsWindow inherits Window {
     icon: @image-url("../resources/app_icon_256.png");
     preferred-width: 860px;
     preferred-height: 760px;
-    min-width: 720px;
-    min-height: 560px;
+    min-width: 660px;
+    min-height: 500px;
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
@@ -31,7 +31,7 @@ export component SettingsWindow inherits Window {
             root.plugin-filter-changed(root.plugin-search-text, root.plugin-selected-category);
         }
     }
-    in property <string> app-version: "2.1.6";
+    in property <string> app-version: "2.1.7";
 
     // General tab bindings
     in-out property <bool> auto-start: false;

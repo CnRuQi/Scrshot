@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -55,6 +56,33 @@ def find_cargo() -> Path | None:
     return None
 
 
+def resolve_release_exe(cargo_exe: Path | None, root_dir: Path) -> Path:
+    """按 Cargo 实际生效的 target 目录定位 release 主程序。
+
+    .cargo/config.toml 或 CARGO_TARGET_DIR 重定向 target-dir 时，写死仓库内
+    target/release/scrshot.exe 会误打包残留的旧二进制。
+    """
+    fallback = root_dir / "target" / "release" / "scrshot.exe"
+    if cargo_exe is None:
+        return fallback
+    try:
+        proc = subprocess.run(
+            [str(cargo_exe), "metadata", "--format-version", "1", "--no-deps", "--locked"],
+            cwd=str(root_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=True,
+        )
+        target_dir = Path(json.loads(proc.stdout)["target_directory"])
+        return target_dir / "release" / "scrshot.exe"
+    except Exception as exc:
+        print(f"  [提示] 无法通过 cargo metadata 解析 target 目录，回退默认路径: {exc}")
+        return fallback
+
+
 def calc_sha256(file_path: Path) -> str:
     h = hashlib.sha256()
     with file_path.open("rb") as f:
@@ -72,13 +100,12 @@ def ensure_utf8_bom(file_path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Scrshot v2 (Rust) Windows Inno Setup 安装包自动化打包脚本")
-    parser.add_argument("--skip-build", action="store_true", help="跳过 cargo build --release，直接复用 target/release/scrshot.exe")
+    parser.add_argument("--skip-build", action="store_true", help="跳过 cargo build --release，直接复用 Cargo target 目录中的 release/scrshot.exe")
     parser.add_argument("--include-models", action="store_true", help="一并打包 plugins 目录中的 *.onnx / models 离线模型")
     args = parser.parse_args()
 
     root_dir = Path(__file__).resolve().parent.parent
     cargo_toml = root_dir / "Cargo.toml"
-    release_exe = root_dir / "target" / "release" / "scrshot.exe"
     dist_dir = root_dir / "dist"
     dist_scrshot = dist_dir / "scrshot"
     installer_dir = root_dir / "installer"
@@ -95,10 +122,12 @@ def main() -> int:
 
     cargo_exe = find_cargo()
     iscc_exe = find_iscc()
+    release_exe = resolve_release_exe(cargo_exe, root_dir)
 
     print(f"[探测] 版本号: {version}")
     print(f"[探测] Cargo: {cargo_exe or '未找到'}")
     print(f"[探测] ISCC: {iscc_exe or '未找到'}")
+    print(f"[探测] Release 主程序路径: {release_exe}")
 
     missing: list[str] = []
     if not iscc_exe:
@@ -119,7 +148,7 @@ def main() -> int:
 
     # 1. 编译 Release 主程序
     if args.skip_build:
-        print("\n>>> [1/4] 跳过编译，复用现有 target/release/scrshot.exe...")
+        print(f"\n>>> [1/4] 跳过编译，复用现有 {release_exe} ...")
     else:
         print("\n>>> [1/4] 正在执行 cargo build --release ...")
         assert cargo_exe is not None
