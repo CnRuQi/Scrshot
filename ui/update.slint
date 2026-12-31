@@ -11,7 +11,7 @@ export component UpdateWindow inherits Window {
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> current-version: "2.1.10";
+    in property <string> current-version: "2.1.11";
     in property <string> remote-version: "";
     in property <bool> can-update: false;
     in property <string> asset-name: "";
@@ -213,9 +213,9 @@ export component UpdateWindow inherits Window {
                         alignment: center;
                         MButton {
                             label: !root.can-update ? "打开发布页"
-                                : root.is-downloaded ? "重启并更新"
                                 : root.is-downloading ? "下载中…"
-                                : root.error-text != "" ? "重新下载" : "立即更新";
+                                : root.error-text != "" ? (root.is-downloaded ? "重试更新" : "重新下载")
+                                : root.is-downloaded ? "重启并更新" : "立即更新";
                             primary: true;
                             enabled: !root.is-downloading;
                             width: 104px;
@@ -258,7 +258,7 @@ export component UpdateWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: "下载源：GitHub（CnRuQi/Scrshot）\n更新包：" + root.asset-name + "（" + root.size-mb + " MB）\n\n下载完成后点击「重启并更新」即可自动完成升级（全程普通用户权限，不请求管理员授权）。";
+                                text: "下载源：GitHub（CnRuQi/Scrshot）\n更新包：" + root.asset-name + "（" + root.size-mb + " MB）\n\n下载完成后点击「重启并更新」即可自动完成升级（全程普通用户权限；若安装目录不可写将自动迁移至当前用户目录，无需管理员授权）。";
                                 color: Theme.text-sub;
                                 font-size: 12.5px;
                                 wrap: word-wrap;

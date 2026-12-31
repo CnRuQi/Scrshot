@@ -546,20 +546,52 @@ pub fn check_install_dir_writable() -> bool {
     crate::core::paths::dir_writable(&exe_dir())
 }
 
+pub(crate) fn select_update_target_dir(
+    app_dir: &Path,
+    dir_writable: bool,
+    local_app_data: Option<PathBuf>,
+) -> (PathBuf, bool) {
+    if dir_writable {
+        return (app_dir.to_path_buf(), false);
+    }
+    if let Some(base) = local_app_data {
+        let target = base.join("Programs").join("Scrshot");
+        if !paths_equal_ignore_case(&target, app_dir) {
+            return (target, true);
+        }
+    }
+    // Fallback: per-user Roaming app directory if LOCALAPPDATA is unavailable.
+    if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        let target = appdata.join("Scrshot").join("app");
+        if !paths_equal_ignore_case(&target, app_dir) {
+            return (target, true);
+        }
+    }
+    (app_dir.to_path_buf(), false)
+}
+
+fn paths_equal_ignore_case(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
+}
+
 pub(crate) fn format_updater_cmd_raw_arg(
     bat_path: &Path,
     parent_pid: u32,
     zip_path: &Path,
-    app_dir: &Path,
+    target_dir: &Path,
     extract_dir: &Path,
+    old_dir: &Path,
 ) -> String {
     format!(
-        "/c \"\"{}\" {} \"{}\" \"{}\" \"{}\"\"",
+        "/c \"\"{}\" {} \"{}\" \"{}\" \"{}\" \"{}\"\"",
         bat_path.display(),
         parent_pid,
         zip_path.display(),
-        app_dir.display(),
-        extract_dir.display()
+        target_dir.display(),
+        extract_dir.display(),
+        old_dir.display()
     )
 }
 
@@ -572,8 +604,9 @@ pub(crate) fn generate_updater_batch_script() -> &'static str {
         "set ZIP_FILE=%~2\r\n",
         "set TARGET_DIR=%~3\r\n",
         "set EXTRACT_DIR=%~4\r\n",
+        "set OLD_DIR=%~5\r\n",
         "set LOG_FILE=%TEMP%\\scrshot_updater_last.log\r\n",
-        "echo [Scrshot Updater] %DATE% %TIME% PID=%OLD_PID% TARGET=%TARGET_DIR% > \"%LOG_FILE%\"\r\n\r\n",
+        "echo [Scrshot Updater] %DATE% %TIME% PID=%OLD_PID% TARGET=%TARGET_DIR% OLD=%OLD_DIR% > \"%LOG_FILE%\"\r\n\r\n",
         "if \"%OLD_PID%\"==\"\" goto close_dir_procs\r\n",
         "if \"%OLD_PID%\"==\"0\" goto close_dir_procs\r\n",
         "set WAIT_COUNT=0\r\n",
@@ -587,8 +620,9 @@ pub(crate) fn generate_updater_batch_script() -> &'static str {
         ")\r\n",
         ":close_dir_procs\r\n",
         "set \"SCRSHOT_TARGET_EXE=%TARGET_DIR%\\scrshot.exe\"\r\n",
-        "echo [Scrshot Updater] Closing residual processes for %SCRSHOT_TARGET_EXE% >> \"%LOG_FILE%\"\r\n",
-        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$t = [System.IO.Path]::GetFullPath($env:SCRSHOT_TARGET_EXE); Get-Process -Name scrshot -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ([System.IO.Path]::GetFullPath($_.Path) -ieq $t) } | Stop-Process -Force -ErrorAction SilentlyContinue\" >> \"%LOG_FILE%\" 2>&1\r\n",
+        "set \"SCRSHOT_OLD_EXE=%OLD_DIR%\\scrshot.exe\"\r\n",
+        "echo [Scrshot Updater] Closing residual processes for old/target exe >> \"%LOG_FILE%\"\r\n",
+        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$paths = @($env:SCRSHOT_TARGET_EXE, $env:SCRSHOT_OLD_EXE) | ForEach-Object { [System.IO.Path]::GetFullPath($_) }; Get-Process -Name scrshot -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($paths -icontains [System.IO.Path]::GetFullPath($_.Path)) } | Stop-Process -Force -ErrorAction SilentlyContinue\" >> \"%LOG_FILE%\" 2>&1\r\n",
         "timeout /t 1 /nobreak >nul\r\n\r\n",
         "if exist \"%EXTRACT_DIR%\" rmdir /s /q \"%EXTRACT_DIR%\"\r\n",
         "mkdir \"%EXTRACT_DIR%\"\r\n",
@@ -605,10 +639,20 @@ pub(crate) fn generate_updater_batch_script() -> &'static str {
         "set RC=%ERRORLEVEL%\r\n",
         "echo [Scrshot Updater] robocopy RC=%RC% >> \"%LOG_FILE%\"\r\n",
         "if %RC% GEQ 8 (\r\n",
-        "    echo [Scrshot Updater] Retry closing locked exe and copy /Y >> \"%LOG_FILE%\"\r\n",
-        "    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$t = [System.IO.Path]::GetFullPath($env:SCRSHOT_TARGET_EXE); Get-Process -Name scrshot -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ([System.IO.Path]::GetFullPath($_.Path) -ieq $t) } | Stop-Process -Force -ErrorAction SilentlyContinue\" >> \"%LOG_FILE%\" 2>&1\r\n",
-        "    timeout /t 1 /nobreak >nul\r\n",
+        "    echo [Scrshot Updater] Retry copy /Y >> \"%LOG_FILE%\"\r\n",
         "    copy /Y \"%EXTRACT_DIR%\\scrshot.exe\" \"%TARGET_DIR%\\scrshot.exe\" >> \"%LOG_FILE%\" 2>&1\r\n",
+        ")\r\n",
+        "if not exist \"%TARGET_DIR%\\scrshot.exe\" exit /b 1\r\n",
+        "if /i not \"%OLD_DIR%\"==\"%TARGET_DIR%\" (\r\n",
+        "    set \"ROAM_ROOT=%APPDATA%\\Scrshot\\Scrshot\"\r\n",
+        "    if not exist \"%TARGET_DIR%\\config\" (\r\n",
+        "        if exist \"%OLD_DIR%\\config\" (xcopy \"%OLD_DIR%\\config\" \"%TARGET_DIR%\\config\\\" /E /I /Y >nul 2>&1) else if exist \"%ROAM_ROOT%\\config\" (xcopy \"%ROAM_ROOT%\\config\" \"%TARGET_DIR%\\config\\\" /E /I /Y >nul 2>&1)\r\n",
+        "    )\r\n",
+        "    if not exist \"%TARGET_DIR%\\plugins\" (\r\n",
+        "        if exist \"%OLD_DIR%\\plugins\" (xcopy \"%OLD_DIR%\\plugins\" \"%TARGET_DIR%\\plugins\\\" /E /I /Y >nul 2>&1) else if exist \"%ROAM_ROOT%\\plugins\" (xcopy \"%ROAM_ROOT%\\plugins\" \"%TARGET_DIR%\\plugins\\\" /E /I /Y >nul 2>&1)\r\n",
+        "    )\r\n",
+        "    echo [Scrshot Updater] Migrated per-user location, updating HKCU Run and shortcuts >> \"%LOG_FILE%\"\r\n",
+        "    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"try { $p = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; $item = Get-ItemProperty $p -Name 'Scrshot' -ErrorAction SilentlyContinue; if ($item -and $item.Scrshot -like ('*' + $env:SCRSHOT_OLD_EXE + '*')) { Set-ItemProperty -Path $p -Name 'Scrshot' -Value ($item.Scrshot.Replace($env:SCRSHOT_OLD_EXE, $env:SCRSHOT_TARGET_EXE)) } } catch {}; try { $ws = New-Object -ComObject WScript.Shell; $dirs = @(\"$env:USERPROFILE\\Desktop\", \"$env:PUBLIC\\Desktop\", \"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\"); foreach ($d in $dirs) { if (Test-Path $d) { Get-ChildItem -Path $d -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { try { $s = $ws.CreateShortcut($_.FullName); if ($s.TargetPath -and ($s.TargetPath -ieq $env:SCRSHOT_OLD_EXE)) { $s.TargetPath = $env:SCRSHOT_TARGET_EXE; $s.WorkingDirectory = [System.IO.Path]::GetDirectoryName($env:SCRSHOT_TARGET_EXE); $s.Save() } } catch {} } } } } catch {}\" >> \"%LOG_FILE%\" 2>&1\r\n",
         ")\r\n",
         "echo [Scrshot Updater] Relaunching %TARGET_DIR%\\scrshot.exe >> \"%LOG_FILE%\"\r\n",
         "start \"\" explorer.exe \"%TARGET_DIR%\\scrshot.exe\"\r\n",
@@ -619,21 +663,28 @@ pub(crate) fn generate_updater_batch_script() -> &'static str {
 }
 
 /// 非管理员升级入口：全程 asInvoker 运行，绝不弹出 UAC。
-/// 若当前安装目录普通用户不可写，明确提示使用官方按用户安装包升级。
+/// 若当前安装目录普通用户不可写（如 Program Files），自动迁移到当前用户可写目录
+/// (%LOCALAPPDATA%\Programs\Scrshot) 并在更新后更新自启项、用户快捷方式与配置。
 pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32) -> Result<(), String> {
-    if !check_install_dir_writable() {
-        return Err(
-            "当前安装目录普通用户不可写（如 Program Files），为避免请求管理员权限已中止覆盖升级。\n\
-             请点击上方「GitHub」链接下载安装版（按用户安装无需管理员），或使用便携版解压到可写目录。"
-                .into(),
+    let app_dir = exe_dir();
+    let writable = crate::core::paths::dir_writable(&app_dir);
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let (target_dir, migrated) = select_update_target_dir(&app_dir, writable, local_app_data);
+    if target_dir != app_dir {
+        fs::create_dir_all(&target_dir).map_err(|e| format!("无法创建当前用户安装目录: {e}"))?;
+    }
+    if !crate::core::paths::dir_writable(&target_dir) {
+        return Err(format!(
+            "更新目标目录不可写: {}\n请点击上方「GitHub」链接下载安装版手动安装。",
+            target_dir.display()
+        ));
+    }
+    if migrated {
+        crate::log_info!(
+            "[Updater] 安装目录不可写，将免管理员迁移升级至当前用户目录: {}",
+            target_dir.display()
         );
     }
-    let app_dir_raw = exe_dir();
-    let app_dir_str = app_dir_raw
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_string();
-    let app_dir = PathBuf::from(&app_dir_str);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -645,8 +696,14 @@ pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32) -> Result<(
     fs::write(&bat_path, bat_content.as_bytes())
         .map_err(|e| format!("无法创建升级辅助脚本: {e}"))?;
 
-    let params =
-        format_updater_cmd_raw_arg(&bat_path, parent_pid, zip_path, &app_dir, &extract_dir);
+    let params = format_updater_cmd_raw_arg(
+        &bat_path,
+        parent_pid,
+        zip_path,
+        &target_dir,
+        &extract_dir,
+        &app_dir,
+    );
     let mut cmd = std::process::Command::new("cmd.exe");
     #[cfg(windows)]
     {
@@ -661,8 +718,9 @@ pub fn execute_updater_and_restart(zip_path: &Path, parent_pid: u32) -> Result<(
             .arg(&bat_path)
             .arg(parent_pid.to_string())
             .arg(zip_path)
-            .arg(&app_dir)
-            .arg(&extract_dir);
+            .arg(&target_dir)
+            .arg(&extract_dir)
+            .arg(&app_dir);
     }
     cmd.spawn().map_err(|e| {
         let _ = fs::remove_file(&bat_path);
@@ -802,8 +860,11 @@ mod tests {
         assert!(bat.contains("GEQ 8"));
         assert!(bat.contains("copy /Y"));
         assert!(!bat.to_ascii_lowercase().contains("taskkill /im"));
+        assert!(bat.contains("OLD_DIR"));
+        assert!(bat.contains("CurrentVersion\\Run"));
         // Updater must never request administrator elevation.
         assert!(!bat.to_ascii_lowercase().contains("runas"));
+        assert!(!bat.contains("ShellExecuteEx"));
     }
 
     #[test]
@@ -812,12 +873,29 @@ mod tests {
             Path::new(r"C:\Temp Dir\updater.bat"),
             4321,
             Path::new(r"C:\Temp Dir\scrshot update.zip"),
-            Path::new(r"D:\My Apps\Scrshot"),
+            Path::new(r"C:\Users\me\AppData\Local\Programs\Scrshot"),
             Path::new(r"C:\Temp Dir\unpack dir"),
+            Path::new(r"D:\Program Files\Scrshot"),
         );
         assert_eq!(
             raw,
-            r#"/c ""C:\Temp Dir\updater.bat" 4321 "C:\Temp Dir\scrshot update.zip" "D:\My Apps\Scrshot" "C:\Temp Dir\unpack dir"""#
+            r#"/c ""C:\Temp Dir\updater.bat" 4321 "C:\Temp Dir\scrshot update.zip" "C:\Users\me\AppData\Local\Programs\Scrshot" "C:\Temp Dir\unpack dir" "D:\Program Files\Scrshot"""#
+        );
+    }
+
+    #[test]
+    fn test_select_update_target_dir_non_admin_migration() {
+        let old_dir = PathBuf::from(r"D:\Program Files\Scrshot");
+        let local = Some(PathBuf::from(r"C:\Users\u\AppData\Local"));
+        // Writable dir -> in-place update (migrated = false)
+        let (t1, m1) = select_update_target_dir(&old_dir, true, local.clone());
+        assert!(!m1 && t1 == old_dir);
+        // Unwritable dir -> %LOCALAPPDATA%\Programs\Scrshot (migrated = true)
+        let (t2, m2) = select_update_target_dir(&old_dir, false, local);
+        assert!(m2);
+        assert_eq!(
+            t2,
+            PathBuf::from(r"C:\Users\u\AppData\Local\Programs\Scrshot")
         );
     }
 
