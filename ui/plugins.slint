@@ -1,5 +1,5 @@
 import { ScrollView, LineEdit } from "std-widgets.slint";
-import { Theme, MCard, MIconBadge, MButton, MSegmentedTabs, MStatusPill } from "theme.slint";
+import { Theme, MCard, MEmptyState, MIconBadge, MButton, MSegmentedTabs, MStatusPill } from "theme.slint";
 
 export struct PluginRow {
     id: string,
@@ -159,20 +159,10 @@ export component PluginsPanel inherits VerticalLayout {
                 VerticalLayout {
                     alignment: center;
                     spacing: 10px;
-                    HorizontalLayout {
-                        alignment: center;
-                        MIconBadge {
-                            icon: @image-url("../resources/icons/ui/ui_plugin.svg");
-                            accent: false;
-                            size: 42px;
-                            icon-size: 20px;
-                        }
-                    }
-                    Text {
-                        text: "未找到匹配的插件，请调整搜索词或切换分类";
-                        color: Theme.text-sub;
-                        font-size: 13px;
-                        horizontal-alignment: center;
+                    MEmptyState {
+                        icon: @image-url("../resources/icons/ui/ui_plugin.svg");
+                        title: "未找到匹配的插件";
+                        hint: "请调整搜索词或切换上方分类";
                     }
                     HorizontalLayout {
                         alignment: center;

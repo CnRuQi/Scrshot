@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, MCard, MIconBadge, MButton, MLinkButton, MStatusPill, MSectionHeader } from "theme.slint";
+import { Theme, MCard, MEmptyState, MIconBadge, MButton, MLinkButton, MStatusPill, MSectionHeader } from "theme.slint";
 
 export component UpdateWindow inherits Window {
     title: "检查更新 - Scrshot";
@@ -11,7 +11,7 @@ export component UpdateWindow inherits Window {
     background: Theme.canvas;
     default-font-family: "Microsoft YaHei UI";
 
-    in property <string> current-version: "2.1.7";
+    in property <string> current-version: "2.1.8";
     in property <string> remote-version: "";
     in property <bool> can-update: false;
     in property <string> asset-name: "";
@@ -141,7 +141,13 @@ export component UpdateWindow inherits Window {
 
                 MCard {
                     vertical-stretch: 1;
-                    ScrollView {
+                    if root.remote-version == "": MEmptyState {
+                        icon: @image-url("../resources/icons/ui/ui_check.svg");
+                        tone: 2;
+                        title: "当前已是最新版本";
+                        hint: "自动检查已完成，有新版本时会在此提示。";
+                    }
+                    if root.remote-version != "": ScrollView {
                         VerticalLayout {
                             padding: 16px;
                             padding-right: 18px;

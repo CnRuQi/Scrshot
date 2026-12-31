@@ -8,7 +8,7 @@
 
 基于 **Rust + Win32 / Direct2D + Slint** 构建 · 零外部运行库依赖 · 单文件绿色便携
 
-[![Release](https://img.shields.io/badge/Release-v2.1.7-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.1.8-brightgreen.svg)](https://github.com/CnRuQi/Scrshot/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Rust](https://img.shields.io/badge/Rust-1.98-orange.svg)](https://www.rust-lang.org/)
@@ -30,7 +30,7 @@
 
 ## ✨ 核心特性
 
-- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.7 安装包 **9.00 MiB**、便携包 **10.58 MiB**，解压目录仅 **22.94 MiB**（单文件 `scrshot.exe`）。
+- 🚀 **极致轻量秒启**：基于 **Rust + Win32/Direct2D + Slint（软件渲染）** 构建，零 Qt/MinGW 外部运行库依赖。v2.1.8 安装包 **9.01 MiB**、便携包 **10.60 MiB**，解压目录仅 **23.00 MiB**（单文件 `scrshot.exe`）。
 - 🖥️ **跨屏与混合缩放精准捕获**：完整支持多显示器、异构 DPI 与负坐标虚拟桌面拼接，按物理像素 1:1 合成画布，消除错位、黑缝与模糊。
 - ⛶ **一键全屏截图**：按下 `F2` 无需选区即可直接捕获整个虚拟桌面（含所有显示器）并写入剪贴板。
 - 📜 **滚轮穿透长截图**：全重叠 MSE 像素级自适应缝合，选区鼠标直接穿透滚动底层网页与文档，1:1 物理像素拼接。
@@ -47,12 +47,12 @@
 
 ## 📥 下载与安装
 
-以下为 **v2.1.7** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
+以下为 **v2.1.8** 的 Windows x64 发行包。已发布版本可在 **[GitHub Releases](https://github.com/CnRuQi/Scrshot/releases/latest)** 下载。
 
 | 发行包 | 大小 | 说明 |
 | :--- | :---: | :--- |
-| **`Scrshot-Setup-v2.1.7-windows-x64.exe`** | 9.00 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
-| **`scrshot-v2.1.7-windows-x64.zip`** | 10.58 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
+| **`Scrshot-Setup-v2.1.8-windows-x64.exe`** | 9.01 MiB | **推荐**：Inno Setup 安装程序，默认当前用户安装、无需管理员权限，自动创建快捷方式，卸载时可选择清理数据 |
+| **`scrshot-v2.1.8-windows-x64.zip`** | 10.60 MiB | **绿色便携版**：免安装，仅含单文件 `scrshot.exe`，解压即用；配置、日志与插件可随目录打包迁移 |
 | **`SHA256SUMS.txt`** | <1 KB | 发行包 SHA-256 校验值 |
 | **`version.json`** | <1 KB | 应用内自动更新元数据 |
 
@@ -264,6 +264,15 @@ python scripts/package_installer.py --skip-build
 ---
 
 ## 📝 版本更新日志
+
+### v2.1.8 (2026-12-31)
+
+- **侧栏选中态**：设置与插件中心侧栏改用 `primary-soft` 柔色胶囊 + 品牌蓝文字/图标，悬停与按压分层；浅色对比度 5.47:1、深色 6.16:1（WCAG AA）。
+- **快捷键清除按钮**：行尾 X 改为无框幽灵图标按钮（`ghost`），静默无底色无描边，悬停/按压时浮现状态层，消除纵向重复方框噪音。
+- **单层输入框**：OCR「提取文字」、公式「LaTeX 源码」与 OCR 展开译文输入区通过圆角裁切去掉 Fluent TextEdit 内层描边，统一为单层圆角边框；展开译文输入区为 10px 内嵌圆角框。
+- **统一空状态/结果态**：新增 `MEmptyState`（44px 柔色圆角图标 + 13px 主提示 + 11.5px 引导语，支持 neutral/primary/success/warning/danger 五档语义色），应用于 OCR 选区原图、公式原图与公式预览、检查更新已是最新状态、插件中心筛选无结果。
+- **公式授权提示条**：琥珀色描边降低至 40% 透明度，深色模式下不再刺眼。
+- **主题预览卡片**：未选中描边与 `MCard` 统一为 `card-border`，悬停提亮，选中态保持 2px 品牌蓝环。
 
 ### v2.1.7 (2026-12-31)
 

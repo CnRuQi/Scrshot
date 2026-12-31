@@ -1,5 +1,5 @@
 import { ComboBox, TextEdit } from "std-widgets.slint";
-import { Theme, MCard, MButton, MIconBadge, MLinkButton, MStatusPill, MSectionHeader, MSegmentedTabs } from "theme.slint";
+import { Theme, MCard, MButton, MEmptyState, MIconBadge, MLinkButton, MStatusPill, MSectionHeader, MSegmentedTabs } from "theme.slint";
 
 export struct OcrBox {
     x: float,
@@ -199,12 +199,10 @@ export component OcrWindow inherits Window {
                     MCard {
                         vertical-stretch: 1;
                         clip: true;
-                        if root.preview-image.width == 0: Text {
-                            text: "暂无选区图像";
-                            color: Theme.text-meta;
-                            font-size: 12.5px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        if root.preview-image.width == 0: MEmptyState {
+                            icon: @image-url("../resources/icons/ui/ui_snip.svg");
+                            title: "暂无选区图像";
+                            hint: "截图后在此预览原图与识别框";
                         }
                         Image {
                             width: parent.width - 16px;
@@ -306,10 +304,11 @@ export component OcrWindow inherits Window {
                         vertical-stretch: 1;
                         clip: true;
                         TextEdit {
-                            width: parent.width - 8px;
-                            height: parent.height - 8px;
-                            x: 4px;
-                            y: 4px;
+                            // 外扩 1px 让 Fluent TextEdit 自带描边落在卡片裁切区之外，只保留外层 12px 圆角单框
+                            width: parent.width + 2px;
+                            height: parent.height + 2px;
+                            x: -1px;
+                            y: -1px;
                             text <=> root.recognized-text;
                             read-only: root.is-ocr-loading;
                             edited(t) => { root.original-edited(t); }
@@ -407,11 +406,22 @@ export component OcrWindow inherits Window {
                                     }
                                 }
                             }
-                            if root.translation-open: TextEdit {
+                            if root.translation-open: Rectangle {
                                 vertical-stretch: 1;
-                                text <=> root.translated-text;
-                                placeholder-text: root.is-translating ? "正在翻译…" : "选择语言并点击翻译";
-                                font-size: 14px;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: Theme.card-border;
+                                background: Theme.card;
+                                clip: true;
+                                TextEdit {
+                                    x: -1px;
+                                    y: -1px;
+                                    width: parent.width + 2px;
+                                    height: parent.height + 2px;
+                                    text <=> root.translated-text;
+                                    placeholder-text: root.is-translating ? "正在翻译…" : "选择语言并点击翻译";
+                                    font-size: 14px;
+                                }
                             }
                             if root.translation-open: HorizontalLayout {
                                 Text {

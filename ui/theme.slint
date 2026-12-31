@@ -213,6 +213,8 @@ export component MButton inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> tinted: false;
     in property <bool> danger: false;
+    // 轻量幽灵按钮：静态无底色无描边，仅悬停/按压时浮现状态层，用于列表行尾的次要图标动作
+    in property <bool> ghost: false;
     in property <bool> pill: false;
     in property <bool> enabled: true;
     in property <bool> checked: false;
@@ -228,20 +230,22 @@ export component MButton inherits Rectangle {
         : root.danger ? ((ta.has-hover || ta.pressed) ? #FFFFFF : Theme.danger-text)
         : root.tinted ? Theme.primary-soft-text
         : root.checked ? Theme.primary-soft-text
+        : root.ghost ? ((ta.has-hover || ta.pressed) ? Theme.text : Theme.text-meta)
         : Theme.text;
 
     min-height: 28px;
     min-width: 28px;
     border-radius: root.pill ? (self.height / 2) : 8px;
-    border-width: root.enabled && (root.primary || root.danger || root.tinted) && !root.checked ? 0px : 1px;
+    border-width: root.enabled && (root.primary || root.danger || root.tinted || root.ghost) && !root.checked ? 0px : 1px;
     border-color: !root.enabled ? Theme.card-border
         : root.checked ? Theme.primary
         : ta.has-hover ? Theme.control-border
         : Theme.button-border;
-    background: !root.enabled ? Theme.control
+    background: !root.enabled ? (root.ghost ? transparent : Theme.control)
         : root.primary ? (ta.pressed ? Theme.primary-pressed : (ta.has-hover ? Theme.primary-hover : Theme.primary))
         : root.danger ? (ta.pressed ? Theme.danger-hover : (ta.has-hover ? Theme.danger : Theme.danger-soft))
         : root.tinted || root.checked ? (ta.pressed ? Theme.primary-soft-pressed : (ta.has-hover ? Theme.primary-soft-hover : Theme.primary-soft))
+        : root.ghost ? (ta.pressed ? Theme.row-pressed : (ta.has-hover ? Theme.row-hover : transparent))
         : (ta.pressed ? Theme.control-pressed : (ta.has-hover ? Theme.control-hover : Theme.control));
 
     animate background { duration: Theme.anim-fast; easing: ease-out; }
@@ -483,6 +487,67 @@ export component MSwitchRow inherits Rectangle {
     }
 }
 
+// 可复用的空状态/结果态：柔色圆角图标 + 主提示 + 辅助说明。
+// tone: 0=neutral, 1=primary, 2=success, 3=warning, 4=danger
+export component MEmptyState inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> hint: "";
+    in property <int> tone: 0;
+
+    alignment: center;
+    spacing: 6px;
+
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            background: root.tone == 1 ? Theme.primary-soft
+                : root.tone == 2 ? Theme.success-soft
+                : root.tone == 3 ? Theme.warning-soft
+                : root.tone == 4 ? Theme.danger-soft
+                : Theme.surface-track;
+
+            Image {
+                width: 20px;
+                height: 20px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.tone == 1 ? Theme.primary-soft-text
+                    : root.tone == 2 ? Theme.success-text
+                    : root.tone == 3 ? Theme.warning-text
+                    : root.tone == 4 ? Theme.danger-text
+                    : Theme.text-meta;
+                image-fit: contain;
+            }
+        }
+    }
+
+    Text {
+        text: root.title;
+        color: root.tone == 1 ? Theme.primary-soft-text
+            : root.tone == 2 ? Theme.success-text
+            : root.tone == 3 ? Theme.warning-text
+            : root.tone == 4 ? Theme.danger-text
+            : Theme.text-sub;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if root.hint != "": Text {
+        text: root.hint;
+        color: Theme.text-meta;
+        font-size: 11.5px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
 // Small, static samples of the settings window. System mode shows both palettes.
 component ThemePreview inherits Rectangle {
     in property <int> mode;
@@ -491,7 +556,7 @@ component ThemePreview inherits Rectangle {
 
     border-radius: 9px;
     border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.primary : root.hovered ? Theme.control-border : Theme.button-border;
+    border-color: root.selected ? Theme.primary : root.hovered ? Theme.control-border : Theme.card-border;
     background: root.selected ? Theme.primary-soft : Theme.card;
 
     Rectangle {
@@ -685,7 +750,7 @@ export component MSidebarItem inherits Rectangle {
 
     height: 40px;
     border-radius: 9px;
-    background: root.selected ? (ta.pressed ? Theme.primary-pressed : Theme.primary)
+    background: root.selected ? (ta.pressed ? Theme.primary-soft-pressed : (ta.has-hover ? Theme.primary-soft-hover : Theme.primary-soft))
         : ta.pressed ? Theme.row-pressed
         : ta.has-hover ? Theme.row-hover
         : transparent;
@@ -712,7 +777,7 @@ export component MSidebarItem inherits Rectangle {
                     width: 18px;
                     height: 18px;
                     source: root.icon;
-                    colorize: root.selected ? #FFFFFF : Theme.text-sub;
+                    colorize: root.selected ? Theme.primary-soft-text : Theme.text-sub;
                     image-fit: contain;
                 }
             }
@@ -720,9 +785,9 @@ export component MSidebarItem inherits Rectangle {
             Text {
                 horizontal-stretch: 1;
                 text: root.label;
-                color: root.selected ? #FFFFFF : Theme.text;
+                color: root.selected ? Theme.primary-soft-text : Theme.text;
                 font-size: 13.5px;
-                font-weight: root.selected ? 600 : 400;
+                font-weight: root.selected ? 600 : 500;
                 vertical-alignment: center;
             }
 
@@ -732,7 +797,7 @@ export component MSidebarItem inherits Rectangle {
                     width: 7px;
                     height: 7px;
                     border-radius: 3.5px;
-                    background: root.selected ? #FFFFFF : Theme.primary;
+                    background: Theme.primary;
                 }
             }
         }
@@ -853,12 +918,13 @@ export component MHotkeyRow inherits HorizontalLayout {
 
     VerticalLayout {
         alignment: center;
-        MButton {
-            icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
-            has-icon: true;
-            label: "";
-            accessible-name: "清除 " + root.title + " 快捷键";
-            width: 28px;
+            MButton {
+                icon: @image-url("../resources/icons/toolbar/tool_cancel.svg");
+                has-icon: true;
+                label: "";
+                ghost: true;
+                accessible-name: "清除 " + root.title + " 快捷键";
+                width: 28px;
             height: 28px;
             enabled: root.can-clear && root.value != "" && !root.is-recording;
             clicked => { root.clear-clicked(); }
